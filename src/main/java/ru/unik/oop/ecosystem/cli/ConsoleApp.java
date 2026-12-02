@@ -2,15 +2,18 @@ package ru.unik.oop.ecosystem.cli;
 
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.util.List;
 import java.util.Locale;
 import java.util.Scanner;
 import ru.unik.oop.ecosystem.model.Creature;
 import ru.unik.oop.ecosystem.model.GenerationResult;
+import ru.unik.oop.ecosystem.model.GenerationStats;
 import ru.unik.oop.ecosystem.model.InvalidMoveException;
 import ru.unik.oop.ecosystem.model.Position;
 import ru.unik.oop.ecosystem.model.Simulation;
 import ru.unik.oop.ecosystem.model.SimulationConfig;
 import ru.unik.oop.ecosystem.model.Species;
+import ru.unik.oop.ecosystem.model.UnknownCreatureException;
 
 /**
  * Консольное приложение: человек за консолью управляет симуляцией,
@@ -27,8 +30,10 @@ public final class ConsoleApp {
     private final int initialPredators;
     private final Scanner scanner;
     private final PrintStream out;
-    private final ConsoleRenderer renderer = new ConsoleRenderer();
+    private final ConsoleRenderer renderer;
     private Simulation simulation;
+    private GenerationResult lastResult;
+    private GenerationStats baseline;
 
     /**
      * @param config            конфигурация симуляции
@@ -40,26 +45,42 @@ public final class ConsoleApp {
      */
     public ConsoleApp(SimulationConfig config, long seed, int initialHerbivores,
                       int initialPredators, InputStream in, PrintStream out) {
+        this(config, seed, initialHerbivores, initialPredators, in, out, true);
+    }
+
+    /**
+     * @param config            конфигурация симуляции
+     * @param seed              зерно генератора
+     * @param initialHerbivores начальная численность травоядных
+     * @param initialPredators  начальная численность хищников
+     * @param in                поток ввода команд
+     * @param out               поток вывода
+     * @param color             {@code true}, если нужен цветной вывод
+     */
+    public ConsoleApp(SimulationConfig config, long seed, int initialHerbivores,
+                      int initialPredators, InputStream in, PrintStream out, boolean color) {
         this.config = config;
         this.initialSeed = seed;
         this.initialHerbivores = initialHerbivores;
         this.initialPredators = initialPredators;
         this.scanner = new Scanner(in, "UTF-8");
         this.out = out;
+        this.renderer = new ConsoleRenderer(color);
         this.simulation = createSimulation(seed);
+        this.baseline = simulation.snapshotStats();
     }
 
     /**
      * Запускает цикл чтения команд до {@code quit}.
      */
     public void run() {
-        out.println("Экосистема на решётке. Зерно: " + initialSeed
-                + ". Введите help для списка команд.");
+        printWelcome();
         boolean running = true;
         while (running) {
-            out.print("> ");
+            out.print("экосистема> ");
             out.flush();
             if (!scanner.hasNextLine()) {
+                out.println();
                 break;
             }
             String line = scanner.nextLine().trim();
@@ -69,23 +90,30 @@ public final class ConsoleApp {
             String[] parts = line.split("\\s+");
             try {
                 switch (parts[0].toLowerCase(Locale.ROOT)) {
-                    case "help" -> printHelp();
-                    case "grid" -> printGrid();
-                    case "step" -> step(parts.length > 1 ? Integer.parseInt(parts[1]) : 1, true);
-                    case "run" -> step(parts.length > 1 ? Integer.parseInt(parts[1]) : 10, false);
-                    case "stats" -> out.println(renderer.renderStats(simulation.snapshotStats()));
+                    case "help", "?" -> printHelp();
+                    case "grid", "g" -> printGrid();
+                    case "next", "n", "step" ->
+                            advance(parts.length > 1 ? Integer.parseInt(parts[1]) : 1, true);
+                    case "run" -> advance(parts.length > 1 ? Integer.parseInt(parts[1]) : 10, false);
+                    case "stats", "s" -> printPanel();
                     case "history" -> out.println(renderer.renderHistory(simulation.history()));
+                    case "chart" -> out.println(renderer.renderChart(simulation.history()));
+                    case "log" -> printLog();
+                    case "who" -> who(parts);
                     case "place" -> place(parts);
                     case "move" -> move(parts);
                     case "seed" -> restart(parts);
-                    case "config" -> out.println(simulation.config());
-                    case "quit", "exit" -> running = false;
-                    default -> out.println("Неизвестная команда: " + parts[0] + ". Введите help.");
+                    case "config" -> printConfig();
+                    case "quit", "exit", "q" -> running = false;
+                    default -> out.println("Не знаю команду «" + parts[0]
+                            + "». Введите help — там список команд.");
                 }
-            } catch (InvalidMoveException | IllegalArgumentException e) {
-                out.println("Ошибка: " + e.getMessage());
+            } catch (InvalidMoveException | UnknownCreatureException
+                     | IllegalArgumentException e) {
+                out.println("Не получилось: " + e.getMessage());
             }
         }
+        out.println("Симуляция завершена. Поколений пересчитано: " + simulation.generation() + ".");
     }
 
     private Simulation createSimulation(long seed) {
@@ -94,20 +122,41 @@ public final class ConsoleApp {
         return created;
     }
 
+    private void printWelcome() {
+        out.println("╔══════════════════════════════════════════════════════════╗");
+        out.println("║  ЭКОСИСТЕМА НА РЕШЁТКЕ                                   ║");
+        out.println("╚══════════════════════════════════════════════════════════╝");
+        out.println("Травоядные (H) едят траву и размножаются, хищники (P) едят травоядных.");
+        out.println("Каждое поколение считается целиком: сначала все решают, потом всё меняется.");
+        out.println("Решётка " + config.width() + "×" + config.height()
+                + ", зерно " + initialSeed + ". Одинаковое зерно — одинаковая партия.");
+        out.println();
+        out.println("Введите next — одно поколение, run 20 — сразу двадцать, help — все команды.");
+        out.println();
+        printPanel();
+        out.println();
+        printGrid();
+    }
+
     private void printHelp() {
         out.println("""
-                Команды:
-                  help                — эта справка
-                  grid                — показать решётку
-                  step [n]            — пересчитать n поколений с журналом (по умолчанию 1)
-                  run [n]             — пересчитать n поколений без журнала каждого шага
-                  stats               — текущая статистика
-                  history             — таблица численности по поколениям
-                  place h|p x y [en]  — поставить травоядное (h) или хищника (p) с энергией en
-                  move id dx dy       — сдвинуть существо вручную
-                  seed n              — перезапустить симуляцию с новым зерном
-                  config              — параметры симуляции
-                  quit                — выход""");
+                Что можно делать:
+                  next [n] / step [n]  следующее поколение (или n подряд) с разбором событий
+                  run [n]              быстро прогнать n поколений, показать только итог
+                  grid                 показать решётку
+                  stats                численность и энергия сейчас
+                  chart                график численности по поколениям
+                  history              полная таблица по поколениям
+                  log                  подробный журнал последнего поколения
+                  who id               карточка существа: вид, клетка, энергия, возраст
+                  place h|p x y [эн]   поставить травоядное (h) или хищника (p)
+                  move id dx dy        сдвинуть существо вручную
+                  seed n               перезапустить с другим зерном
+                  config               параметры правил
+                  quit                 выход
+
+                Подсказки: h — травоядное, p — хищник. Координаты: x — столбец, y — строка.
+                Пример: place p 5 5 60 — хищник с энергией 60 в клетку (5,5).""");
     }
 
     private void printGrid() {
@@ -115,55 +164,138 @@ public final class ConsoleApp {
         out.println(renderer.renderLegend());
     }
 
-    private void step(int count, boolean withLog) {
+    private void printPanel() {
+        GenerationStats current = simulation.snapshotStats();
+        List<GenerationStats> history = simulation.history();
+        GenerationStats previous = history.isEmpty()
+                ? null
+                : history.get(history.size() - 1);
+        if (previous != null && previous.generation() == current.generation()) {
+            previous = history.size() > 1 ? history.get(history.size() - 2) : null;
+        }
+        out.println(renderer.renderStatsPanel(current, previous, config));
+    }
+
+    private void advance(int count, boolean verbose) {
         if (count <= 0) {
             throw new IllegalArgumentException("Число поколений должно быть положительным");
         }
-        for (int i = 0; i < count; i++) {
+        int reportEvery = Math.max(1, count / 5);
+        for (int i = 1; i <= count; i++) {
             GenerationResult result = simulation.step();
-            if (withLog) {
-                out.println();
-                out.println(renderer.renderGrid(simulation.grid(), simulation.creatures()));
-                out.println(renderer.renderEvents(result.events()));
+            lastResult = result;
+            boolean report = verbose || i == count || i % reportEvery == 0;
+            if (!report) {
+                continue;
             }
-            out.println(renderer.renderStats(result.stats()));
+            List<GenerationStats> history = simulation.history();
+            GenerationStats previous = history.size() > 1
+                    ? history.get(history.size() - 2)
+                    : baseline;
+            out.println();
+            out.println(renderer.renderStatsPanel(result.stats(), previous, config));
+            out.println("Что произошло:");
+            out.println(renderer.renderDigest(result.events()));
         }
+        out.println();
+        printGrid();
+        if (verbose && count == 1) {
+            out.println("Дальше: next — ещё поколение, run 20 — быстрый прогон, "
+                    + "chart — динамика, log — журнал.");
+        } else {
+            out.println(renderer.renderChart(simulation.history()));
+            out.println("Подробный журнал последнего поколения: log. "
+                    + "Динамика по поколениям: history.");
+        }
+    }
+
+    private void printLog() {
+        if (lastResult == null) {
+            out.println("Пока не пересчитано ни одного поколения — журнала нет. Введите next.");
+            return;
+        }
+        out.println("Поколение " + lastResult.generation() + ":");
+        out.println(renderer.renderEvents(lastResult.events()));
+    }
+
+    private void who(String[] parts) {
+        if (parts.length != 2) {
+            throw new IllegalArgumentException("Формат: who id. Например: who 12");
+        }
+        int id = Integer.parseInt(parts[1]);
+        Creature creature = simulation.creature(id).orElseThrow(
+                () -> new IllegalArgumentException("существа #" + id + " нет на решётке"));
+        out.println("#" + creature.id()
+                + (creature.species() == Species.HERBIVORE ? " травоядное" : " хищник")
+                + " в " + creature.position()
+                + ", энергия " + creature.energy() + "/" + config.maxEnergy(creature.species())
+                + ", возраст " + creature.age() + "/" + config.maxAge(creature.species()));
     }
 
     private void place(String[] parts) {
         if (parts.length < 4) {
-            throw new IllegalArgumentException("Формат: place h|p x y [энергия]");
+            throw new IllegalArgumentException("Формат: place h|p x y [энергия]. "
+                    + "Например: place h 3 4 25");
         }
         Species species = switch (parts[1].toLowerCase(Locale.ROOT)) {
-            case "h", "herbivore" -> Species.HERBIVORE;
-            case "p", "predator" -> Species.PREDATOR;
-            default -> throw new IllegalArgumentException("Вид должен быть h или p");
+            case "h", "herbivore", "травоядное" -> Species.HERBIVORE;
+            case "p", "predator", "хищник" -> Species.PREDATOR;
+            default -> throw new IllegalArgumentException("вид должен быть h (травоядное) "
+                    + "или p (хищник)");
         };
         Position position = new Position(Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
         int energy = parts.length > 4
                 ? Integer.parseInt(parts[4])
                 : simulation.config().initialEnergy(species);
         int id = simulation.placeCreature(species, position, energy, 0);
-        out.println("Размещено существо #" + id + " в " + position);
+        out.println("Готово: #" + id + " — "
+                + (species == Species.HERBIVORE ? "травоядное" : "хищник")
+                + " в " + position + " с энергией " + energy + ".");
     }
 
     private void move(String[] parts) {
         if (parts.length != 4) {
-            throw new IllegalArgumentException("Формат: move id dx dy");
+            throw new IllegalArgumentException("Формат: move id dx dy. "
+                    + "Например: move 7 1 0 — существо #7 на клетку вправо");
         }
-        simulation.moveCreature(Integer.parseInt(parts[1]),
-                Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
-        Creature creature = simulation.creature(Integer.parseInt(parts[1])).orElseThrow();
-        out.println("Существо #" + creature.id() + " теперь в " + creature.position());
+        int id = Integer.parseInt(parts[1]);
+        simulation.moveCreature(id, Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
+        Creature creature = simulation.creature(id).orElseThrow();
+        out.println("Готово: #" + id + " теперь в " + creature.position() + ".");
     }
 
     private void restart(String[] parts) {
         if (parts.length != 2) {
-            throw new IllegalArgumentException("Формат: seed n");
+            throw new IllegalArgumentException("Формат: seed n. Например: seed 2024");
         }
         long seed = Long.parseLong(parts[1]);
         simulation = createSimulation(seed);
-        out.println("Симуляция перезапущена с зерном " + seed);
-        out.println("Существ на решётке: " + simulation.creatures().size());
+        lastResult = null;
+        baseline = simulation.snapshotStats();
+        out.println("Новая партия с зерном " + seed + ".");
+        out.println();
+        printPanel();
+        out.println();
+        printGrid();
+    }
+
+    private void printConfig() {
+        SimulationConfig c = config;
+        out.printf(Locale.ROOT, """
+                Решётка %d×%d, трава до %d (растёт на %d за поколение), порция %d ед.
+                Травоядные: энергия %d, расход %d, зрелость %d, порог размножения %d, "
+                стоимость %d, потомок %d, максимум %d, живут до %d.
+                Хищники:   энергия %d, расход %d, зрелость %d, порог размножения %d, "
+                стоимость %d, потомок %d, максимум %d, живут до %d.
+                Добыча даёт %d%% энергии жертвы плюс %d.
+                """,
+                c.width(), c.height(), c.maxVegetation(), c.vegetationGrowth(), c.biteSize(),
+                c.herbivoreInitialEnergy(), c.herbivoreMetabolism(), c.herbivoreMaturityAge(),
+                c.herbivoreReproThreshold(), c.herbivoreReproCost(), c.herbivoreChildEnergy(),
+                c.herbivoreMaxEnergy(), c.herbivoreMaxAge(),
+                c.predatorInitialEnergy(), c.predatorMetabolism(), c.predatorMaturityAge(),
+                c.predatorReproThreshold(), c.predatorReproCost(), c.predatorChildEnergy(),
+                c.predatorMaxEnergy(), c.predatorMaxAge(),
+                Math.round(c.predatorGainRatio() * 100), c.predatorBaseGain());
     }
 }
