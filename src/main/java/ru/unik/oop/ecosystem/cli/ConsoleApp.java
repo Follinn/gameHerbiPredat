@@ -165,13 +165,18 @@ public final class ConsoleApp {
     }
 
     private void printPanel() {
-        GenerationStats current = simulation.snapshotStats();
         List<GenerationStats> history = simulation.history();
-        GenerationStats previous = history.isEmpty()
-                ? null
-                : history.get(history.size() - 1);
-        if (previous != null && previous.generation() == current.generation()) {
-            previous = history.size() > 1 ? history.get(history.size() - 2) : null;
+        GenerationStats current = !history.isEmpty()
+                && history.get(history.size() - 1).generation() == simulation.generation()
+                ? history.get(history.size() - 1)
+                : simulation.snapshotStats();
+        GenerationStats previous = null;
+        if (!history.isEmpty()) {
+            if (history.get(history.size() - 1).generation() == current.generation()) {
+                previous = history.size() > 1 ? history.get(history.size() - 2) : baseline;
+            } else {
+                previous = history.get(history.size() - 1);
+            }
         }
         out.println(renderer.renderStatsPanel(current, previous, config));
     }
