@@ -95,6 +95,8 @@ public final class ConsoleApp {
                     case "next", "n", "step" ->
                             advance(parts.length > 1 ? Integer.parseInt(parts[1]) : 1, true);
                     case "run" -> advance(parts.length > 1 ? Integer.parseInt(parts[1]) : 10, false);
+                    case "play", "watch" -> play(parts);
+                    case "record" -> record(parts);
                     case "stats", "s" -> printPanel();
                     case "history" -> out.println(renderer.renderHistory(simulation.history()));
                     case "chart" -> out.println(renderer.renderChart(simulation.history()));
@@ -131,7 +133,8 @@ public final class ConsoleApp {
         out.println("Решётка " + config.width() + "×" + config.height()
                 + ", зерно " + initialSeed + ". Одинаковое зерно — одинаковая партия.");
         out.println();
-        out.println("Введите next — одно поколение, run 20 — сразу двадцать, help — все команды.");
+        out.println("Введите next — одно поколение, run 20 — сразу двадцать, "
+                + "play 40 — анимация, help — все команды.");
         out.println();
         printPanel();
         out.println();
@@ -143,6 +146,8 @@ public final class ConsoleApp {
                 Что можно делать:
                   next [n] / step [n]  следующее поколение (или n подряд) с разбором событий
                   run [n]              быстро прогнать n поколений, показать только итог
+                  play [n] [мс]        анимация: n поколений в реальном времени (пауза по умолчанию 120 мс)
+                  record файл [n]      записать анимацию партии в GIF
                   grid                 показать решётку
                   stats                численность и энергия сейчас
                   chart                график численности по поколениям
@@ -211,6 +216,67 @@ public final class ConsoleApp {
             out.println(renderer.renderChart(simulation.history()));
             out.println("Подробный журнал последнего поколения: log. "
                     + "Динамика по поколениям: history.");
+        }
+    }
+
+    private void play(String[] parts) {
+        int count = parts.length > 1 ? Integer.parseInt(parts[1]) : 40;
+        long pause = parts.length > 2 ? Long.parseLong(parts[2]) : 120;
+        if (count <= 0) {
+            throw new IllegalArgumentException("Число поколений должно быть положительным");
+        }
+        if (pause < 0) {
+            throw new IllegalArgumentException("Пауза не может быть отрицательной");
+        }
+        out.print("\u001B[?25l");
+        out.flush();
+        try {
+            for (int i = 0; i < count; i++) {
+                GenerationResult result = simulation.step();
+                lastResult = result;
+                List<GenerationStats> history = simulation.history();
+                GenerationStats previous = history.size() > 1
+                        ? history.get(history.size() - 2)
+                        : baseline;
+                StringBuilder frame = new StringBuilder();
+                frame.append(renderer.renderStatsPanel(result.stats(), previous, config))
+                        .append(System.lineSeparator())
+                        .append("Что произошло:")
+                        .append(System.lineSeparator())
+                        .append(renderer.renderDigest(result.events()))
+                        .append(System.lineSeparator())
+                        .append(renderer.renderGrid(simulation.grid(), simulation.creatures()));
+                out.print("\u001B[H\u001B[2J");
+                out.print(frame);
+                out.flush();
+                Thread.sleep(pause);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            out.print("\u001B[?25h");
+            out.flush();
+        }
+        out.println();
+        out.println("Анимация остановлена на поколении " + simulation.generation()
+                + ". Дальше: play 40 60 — быстрее, record файл.gif — записать в видео.");
+    }
+
+    private void record(String[] parts) {
+        if (parts.length < 2) {
+            throw new IllegalArgumentException("Формат: record файл.gif [поколений]. "
+                    + "Например: record out.gif 120");
+        }
+        java.nio.file.Path file = java.nio.file.Path.of(parts[1]);
+        int count = parts.length > 2 ? Integer.parseInt(parts[2]) : 100;
+        try {
+            AnimationExporter.Result result = AnimationExporter.export(
+                    simulation, count, 10, 8, file);
+            out.printf(Locale.ROOT, "Записано: %s — %d кадров, %d×%d, %.1f с%n",
+                    result.file(), result.frames(), result.width(), result.height(),
+                    result.seconds());
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("не удалось записать файл: " + e.getMessage());
         }
     }
 

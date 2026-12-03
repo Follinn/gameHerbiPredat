@@ -1,8 +1,11 @@
 package ru.unik.oop.ecosystem;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import ru.unik.oop.ecosystem.cli.AnimationExporter;
 import ru.unik.oop.ecosystem.cli.ConsoleApp;
 import ru.unik.oop.ecosystem.cli.ConsoleRenderer;
 import ru.unik.oop.ecosystem.model.GenerationStats;
@@ -14,12 +17,12 @@ import ru.unik.oop.ecosystem.model.SimulationConfig;
  *
  * <p>Без аргументов запускается интерактивный режим. Если задано
  * {@code --generations N} (или флаг {@code --batch}), выполняется партия
- * из N поколений с итоговой таблицей и графиком — удобно для проверки
- * воспроизводимости.</p>
+ * из N поколений с итоговой таблицей и графиком. Если задано
+ * {@code --record file.gif}, та же партия записывается в анимированный GIF.</p>
  *
  * <p>Параметры: {@code --seed}, {@code --width}, {@code --height},
  * {@code --herbivores}, {@code --predators}, {@code --generations},
- * {@code --no-color}.</p>
+ * {@code --record}, {@code --cell}, {@code --delay}, {@code --no-color}.</p>
  */
 public final class Main {
 
@@ -39,10 +42,27 @@ public final class Main {
         int herbivores = Integer.parseInt(options.getOrDefault("herbivores", "30"));
         int predators = Integer.parseInt(options.getOrDefault("predators", "10"));
         int generations = Integer.parseInt(options.getOrDefault("generations", "0"));
+        int cell = Integer.parseInt(options.getOrDefault("cell", "10"));
+        int delay = Integer.parseInt(options.getOrDefault("delay", "8"));
         boolean batch = options.containsKey("batch") || generations > 0;
         boolean color = !options.containsKey("no-color") && System.getenv("NO_COLOR") == null;
 
-        SimulationConfig config = SimulationConfig.standard(width, height);
+        SimulationConfig config = configFrom(options, width, height);
+        String record = options.get("record");
+        if (record != null) {
+            try {
+                AnimationExporter.Result result = AnimationExporter.export(seed, config,
+                        herbivores, predators, generations == 0 ? 120 : generations,
+                        cell, delay, Path.of(record));
+                System.out.printf(Locale.ROOT, "Готово: %s — %d кадров, %d×%d, %.1f с%n",
+                        result.file(), result.frames(), result.width(), result.height(),
+                        result.seconds());
+            } catch (IOException e) {
+                System.err.println("Не удалось записать анимацию: " + e.getMessage());
+                System.exit(1);
+            }
+            return;
+        }
         if (batch) {
             runBatch(config, seed, herbivores, predators,
                     generations == 0 ? 50 : generations, color);
@@ -77,6 +97,32 @@ public final class Main {
         System.out.println(renderer.renderLegend());
         System.out.println();
         System.out.println(renderer.renderHistory(simulation.history()));
+    }
+
+    private static SimulationConfig configFrom(Map<String, String> options, int width, int height) {
+        SimulationConfig.Builder builder = SimulationConfig.builder(width, height);
+        if (options.containsKey("max-veg")) {
+            builder.maxVegetation(Integer.parseInt(options.get("max-veg")));
+        }
+        if (options.containsKey("veg-growth")) {
+            builder.vegetationGrowth(Integer.parseInt(options.get("veg-growth")));
+        }
+        if (options.containsKey("bite")) {
+            builder.biteSize(Integer.parseInt(options.get("bite")));
+        }
+        if (options.containsKey("pred-metabolism")) {
+            builder.predatorMetabolism(Integer.parseInt(options.get("pred-metabolism")));
+        }
+        if (options.containsKey("pred-gain")) {
+            builder.predatorGainRatio(Double.parseDouble(options.get("pred-gain")));
+        }
+        if (options.containsKey("pred-threshold")) {
+            builder.predatorReproThreshold(Integer.parseInt(options.get("pred-threshold")));
+        }
+        if (options.containsKey("herb-threshold")) {
+            builder.herbivoreReproThreshold(Integer.parseInt(options.get("herb-threshold")));
+        }
+        return builder.build();
     }
 
     private static Map<String, String> parse(String[] args) {
