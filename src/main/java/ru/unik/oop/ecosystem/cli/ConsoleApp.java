@@ -28,8 +28,8 @@ import ru.unik.oop.ecosystem.model.Species;
 public final class ConsoleApp {
 
     private SimulationConfig config;
-    private final int startHerbivores;
-    private final int startPredators;
+    private final double herbivoreDensity;
+    private final double predatorDensity;
     private final Scanner scanner;
     private final PrintStream out;
     private final ConsoleRenderer renderer;
@@ -52,8 +52,9 @@ public final class ConsoleApp {
                       MapSpec mapSpec, InputStream in, PrintStream out, boolean color) {
         this.config = config;
         this.seed = seed;
-        this.startHerbivores = herbivores;
-        this.startPredators = predators;
+        int area = config.width() * config.height();
+        this.herbivoreDensity = (double) herbivores / area;
+        this.predatorDensity = (double) predators / area;
         this.mapSpec = mapSpec;
         this.scanner = new Scanner(in, "UTF-8");
         this.out = out;
@@ -121,6 +122,9 @@ public final class ConsoleApp {
         out.println("Поколение считается целиком: сначала все решают, потом всё меняется.");
         out.println("Решётка " + config.width() + "×" + config.height()
                 + ", карта: " + mapSpec + ", зерно " + seed + ".");
+        out.println("Плотность: " + String.format(Locale.ROOT, "%.2f", herbivoreDensity * 100)
+                + "% клеток травоядными, " + String.format(Locale.ROOT, "%.2f", predatorDensity * 100)
+                + "% хищниками — сохраняется при смене размера.");
         out.println();
         out.println("next — поколение, run 20 — двадцать, play 40 — анимация, help — всё.");
         out.println();
@@ -239,8 +243,10 @@ public final class ConsoleApp {
         int width = Integer.parseInt(parts[2]);
         config = config.withSize(width, height);
         restart(seed);
+        GenerationStats stats = simulation.snapshotStats();
         out.println("Новый размер решётки: " + config.width() + "×" + config.height()
-                + ". Существ размещено: " + simulation.creatures().size() + ".");
+                + ". Размещено: травоядных " + stats.herbivores()
+                + ", хищников " + stats.predators() + ".");
         out.println();
         printGrid();
     }
@@ -271,7 +277,11 @@ public final class ConsoleApp {
         }
         mapSpec = spec;
         restart(seed);
+        GenerationStats stats = simulation.snapshotStats();
         out.println("Новая карта: " + mapSpec + ", зерно " + seed + ".");
+        out.println("Размещено: травоядных " + stats.herbivores()
+                + ", хищников " + stats.predators()
+                + ". Воды: " + simulation.grid().waterCells() + " клеток.");
         out.println();
         printGrid();
     }
@@ -314,8 +324,25 @@ public final class ConsoleApp {
     private void restart(long newSeed) {
         seed = newSeed;
         simulation = new Simulation(seed, config, mapSpec);
-        simulation.populateRandom(startHerbivores, startPredators);
+        int land = config.width() * config.height() - simulation.grid().waterCells();
+        int herbivores = population(herbivoreDensity, land);
+        int predators = population(predatorDensity, land);
+        while (herbivores + predators > land && predators > 0) {
+            predators--;
+        }
+        while (herbivores + predators > land && herbivores > 0) {
+            herbivores--;
+        }
+        simulation.populateRandom(herbivores, predators);
         baseline = simulation.snapshotStats();
+    }
+
+    /** Численность вида для участка суши: плотность × площадь, но не меньше одного. */
+    private static int population(double density, int land) {
+        if (density <= 0) {
+            return 0;
+        }
+        return Math.max(1, (int) Math.round(density * land));
     }
 
     private GenerationStats previousStats() {

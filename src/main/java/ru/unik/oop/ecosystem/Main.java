@@ -30,6 +30,15 @@ public final class Main {
     private Main() {
     }
 
+    /** Доля клеток, занятых травоядными при запуске без явной численности. */
+    private static final double HERBIVORE_DENSITY = 0.13;
+    /** Доля клеток, занятых хищниками при запуске без явной численности. */
+    private static final double PREDATOR_DENSITY = 0.036;
+
+    private static int defaultCount(double density, int area) {
+        return Math.max(1, (int) Math.round(density * area));
+    }
+
     /**
      * Запускает приложение.
      *
@@ -40,8 +49,14 @@ public final class Main {
         long seed = number(options, "seed", 42);
         int width = number(options, "width", 24);
         int height = number(options, "height", 16);
-        int herbivores = number(options, "herbivores", 50);
-        int predators = number(options, "predators", 14);
+        int herbivores = number(options, "herbivores", -1);
+        int predators = number(options, "predators", -1);
+        if (herbivores < 0) {
+            herbivores = defaultCount(HERBIVORE_DENSITY, width * height);
+        }
+        if (predators < 0) {
+            predators = defaultCount(PREDATOR_DENSITY, width * height);
+        }
         int generations = number(options, "generations", 0);
         int cell = number(options, "cell", 10);
         int delay = number(options, "delay", 6);
@@ -68,7 +83,7 @@ public final class Main {
                                int herbivores, int predators, int generations, int cell,
                                int delay, String file) {
         Simulation simulation = new Simulation(seed, config, mapSpec);
-        simulation.populateRandom(herbivores, predators);
+        populate(simulation, herbivores, predators);
         try {
             AnimationExporter.Result result = AnimationExporter.export(simulation, generations,
                     cell, delay, Path.of(file));
@@ -84,11 +99,14 @@ public final class Main {
     private static void batch(long seed, SimulationConfig config, MapSpec mapSpec,
                               int herbivores, int predators, int generations, boolean color) {
         Simulation simulation = new Simulation(seed, config, mapSpec);
-        simulation.populateRandom(herbivores, predators);
+        populate(simulation, herbivores, predators);
         ConsoleRenderer renderer = new ConsoleRenderer(color);
+        GenerationStats start = simulation.snapshotStats();
         System.out.println("Партия: " + config.width() + "×" + config.height()
                 + ", карта: " + mapSpec + ", зерно " + seed
                 + ", поколений " + generations + ".");
+        System.out.println("Старт: травоядных " + start.herbivores()
+                + ", хищников " + start.predators() + ".");
         System.out.println();
 
         int every = Math.max(1, generations / 10);
@@ -103,6 +121,22 @@ public final class Main {
         System.out.println();
         System.out.println(renderer.renderGrid(simulation.grid(), simulation.creatures()));
         System.out.println(renderer.renderLegend());
+    }
+
+    /**
+     * Расселяет существ; если их больше, чем клеток суши, численность обоих
+     * видов уменьшается пропорционально, чтобы соотношение сохранилось.
+     */
+    private static void populate(Simulation simulation, int herbivores, int predators) {
+        int land = simulation.config().width() * simulation.config().height()
+                - simulation.grid().waterCells();
+        int total = herbivores + predators;
+        if (total > land && total > 0) {
+            double factor = (double) land / total;
+            herbivores = (int) Math.floor(herbivores * factor);
+            predators = (int) Math.floor(predators * factor);
+        }
+        simulation.populateRandom(herbivores, predators);
     }
 
     private static MapSpec mapSpec(Map<String, String> options) {
