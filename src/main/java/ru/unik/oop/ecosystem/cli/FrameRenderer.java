@@ -39,6 +39,8 @@ public final class FrameRenderer {
     public static final int PANEL = 8;
     /** Индекс цвета: текст и деления. */
     public static final int TEXT = 9;
+    /** Индекс цвета: вода. */
+    public static final int WATER = 10;
 
     /** Палитра кадра: тройки RGB. */
     public static final int[] PALETTE = {
@@ -51,7 +53,8 @@ public final class FrameRenderer {
             245, 220, 80,    // HERBIVORE
             232, 72, 72,     // PREDATOR
             30, 33, 40,      // PANEL
-            206, 212, 222    // TEXT
+            206, 212, 222,   // TEXT
+            44, 92, 140      // WATER
     };
 
     private static final int PANEL_HEIGHT = 26;
@@ -125,9 +128,11 @@ public final class FrameRenderer {
 
         for (int y = 0; y < config.height(); y++) {
             for (int x = 0; x < config.width(); x++) {
-                int level = simulation.grid().vegetationAt(new Position(x, y));
-                fillRect(pixels, x * cell + 1, y * cell + 1, cell - 1, cell - 1,
-                        grassIndex(level));
+                Position position = new Position(x, y);
+                int color = simulation.grid().isWater(position)
+                        ? WATER
+                        : grassIndex(simulation.grid().vegetationAt(position));
+                fillRect(pixels, x * cell + 1, y * cell + 1, cell - 1, cell - 1, color);
             }
         }
         for (Creature creature : simulation.creatures()) {

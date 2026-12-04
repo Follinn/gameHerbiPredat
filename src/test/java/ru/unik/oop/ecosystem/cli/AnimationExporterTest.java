@@ -124,6 +124,29 @@ class AnimationExporterTest {
     }
 
     @Test
+    void waterIsDrawnInOwnColour() {
+        SimulationConfig config = SimulationConfig.builder(12, 10).build();
+        Simulation simulation = new Simulation(6L, config,
+                ru.unik.oop.ecosystem.model.MapSpec.of(
+                        ru.unik.oop.ecosystem.model.MapPreset.LAKES).withWaterShare(0.4));
+        FrameRenderer renderer = new FrameRenderer(config, 10, 10);
+
+        byte[] layer = renderer.renderGridLayer(simulation);
+        int waterCells = 0;
+        for (int y = 0; y < config.height(); y++) {
+            for (int x = 0; x < config.width(); x++) {
+                if (simulation.grid().isWater(new Position(x, y))) {
+                    waterCells++;
+                    int px = x * 10 + 5;
+                    int py = y * 10 + 5;
+                    assertEquals(FrameRenderer.WATER, layer[py * renderer.width() + px]);
+                }
+            }
+        }
+        assertTrue(waterCells > 0);
+    }
+
+    @Test
     void frameRendererRejectsTinyCell() {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> new FrameRenderer(config(), 2, 5));

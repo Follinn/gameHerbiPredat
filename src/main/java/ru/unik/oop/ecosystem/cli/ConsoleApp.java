@@ -9,6 +9,8 @@ import ru.unik.oop.ecosystem.model.Creature;
 import ru.unik.oop.ecosystem.model.GenerationResult;
 import ru.unik.oop.ecosystem.model.GenerationStats;
 import ru.unik.oop.ecosystem.model.InvalidMoveException;
+import ru.unik.oop.ecosystem.model.MapPreset;
+import ru.unik.oop.ecosystem.model.MapSpec;
 import ru.unik.oop.ecosystem.model.Position;
 import ru.unik.oop.ecosystem.model.Simulation;
 import ru.unik.oop.ecosystem.model.SimulationConfig;
@@ -34,6 +36,8 @@ public final class ConsoleApp {
     private Simulation simulation;
     private GenerationResult lastResult;
     private GenerationStats baseline;
+    private MapSpec mapSpec;
+    private long seed;
 
     /**
      * @param config            конфигурация симуляции
@@ -45,7 +49,7 @@ public final class ConsoleApp {
      */
     public ConsoleApp(SimulationConfig config, long seed, int initialHerbivores,
                       int initialPredators, InputStream in, PrintStream out) {
-        this(config, seed, initialHerbivores, initialPredators, in, out, true);
+        this(config, seed, initialHerbivores, initialPredators, in, out, true, null);
     }
 
     /**
@@ -59,13 +63,31 @@ public final class ConsoleApp {
      */
     public ConsoleApp(SimulationConfig config, long seed, int initialHerbivores,
                       int initialPredators, InputStream in, PrintStream out, boolean color) {
+        this(config, seed, initialHerbivores, initialPredators, in, out, color, null);
+    }
+
+    /**
+     * @param config            конфигурация симуляции
+     * @param seed              зерно генератора
+     * @param initialHerbivores начальная численность травоядных
+     * @param initialPredators  начальная численность хищников
+     * @param in                поток ввода команд
+     * @param out               поток вывода
+     * @param color             {@code true}, если нужен цветной вывод
+     * @param mapSpec           параметры карты или {@code null} для ровной карты
+     */
+    public ConsoleApp(SimulationConfig config, long seed, int initialHerbivores,
+                      int initialPredators, InputStream in, PrintStream out, boolean color,
+                      MapSpec mapSpec) {
         this.config = config;
         this.initialSeed = seed;
+        this.seed = seed;
         this.initialHerbivores = initialHerbivores;
         this.initialPredators = initialPredators;
         this.scanner = new Scanner(in, "UTF-8");
         this.out = out;
         this.renderer = new ConsoleRenderer(color);
+        this.mapSpec = mapSpec;
         this.simulation = createSimulation(seed);
         this.baseline = simulation.snapshotStats();
     }
@@ -105,6 +127,9 @@ public final class ConsoleApp {
                     case "place" -> place(parts);
                     case "move" -> move(parts);
                     case "seed" -> restart(parts);
+                    case "map" -> printMap();
+                    case "newmap" -> newMap(parts);
+                    case "presets" -> printPresets();
                     case "config" -> printConfig();
                     case "quit", "exit", "q" -> running = false;
                     default -> out.println("Не знаю команду «" + parts[0]
@@ -119,7 +144,7 @@ public final class ConsoleApp {
     }
 
     private Simulation createSimulation(long seed) {
-        Simulation created = new Simulation(seed, config);
+        Simulation created = new Simulation(seed, config, mapSpec);
         created.populateRandom(initialHerbivores, initialPredators);
         return created;
     }
@@ -149,6 +174,10 @@ public final class ConsoleApp {
                   play [n] [мс]        анимация: n поколений в реальном времени (пауза по умолчанию 120 мс)
                   record файл [n]      записать анимацию партии в GIF
                   grid                 показать решётку
+                  map                  карта: рельеф, вода, параметры
+                  newmap [рельеф] [трава 0..1] [вода 0..1] [масштаб] [зерно]
+                                       сгенерировать новую карту
+                  presets              список рельефов
                   stats                численность и энергия сейчас
                   chart                график численности по поколениям
                   history              полная таблица по поколениям
@@ -339,7 +368,7 @@ public final class ConsoleApp {
         if (parts.length != 2) {
             throw new IllegalArgumentException("Формат: seed n. Например: seed 2024");
         }
-        long seed = Long.parseLong(parts[1]);
+        seed = Long.parseLong(parts[1]);
         simulation = createSimulation(seed);
         lastResult = null;
         baseline = simulation.snapshotStats();
@@ -348,6 +377,57 @@ public final class ConsoleApp {
         printPanel();
         out.println();
         printGrid();
+    }
+
+    private void printMap() {
+        if (mapSpec == null) {
+            out.println("Карта не генерировалась: трава разбросана случайно, воды нет.");
+            out.println("Сгенерировать карту: newmap islands 0.7 0.4 5");
+        } else {
+            out.println("Карта: " + mapSpec + ", зерно " + seed
+                    + ", воды " + simulation.grid().waterCells() + " клеток.");
+        }
+        out.println();
+        printGrid();
+    }
+
+    private void newMap(String[] parts) {
+        MapSpec spec = mapSpec == null ? MapSpec.meadow() : mapSpec;
+        if (parts.length > 1) {
+            spec = spec.withPreset(MapPreset.byName(parts[1]));
+        }
+        if (parts.length > 2) {
+            spec = spec.withDensity(Double.parseDouble(parts[2].replace(',', '.')));
+        }
+        if (parts.length > 3) {
+            spec = spec.withWaterShare(Double.parseDouble(parts[3].replace(',', '.')));
+        }
+        if (parts.length > 4) {
+            spec = spec.withScale(Integer.parseInt(parts[4]));
+        }
+        if (parts.length > 5) {
+            seed = Long.parseLong(parts[5]);
+        }
+        mapSpec = spec;
+        simulation = createSimulation(seed);
+        lastResult = null;
+        baseline = simulation.snapshotStats();
+        out.println("Новая карта: " + spec + ", зерно " + seed + ".");
+        out.println("Существ размещено: " + simulation.creatures().size()
+                + ", воды " + simulation.grid().waterCells() + " клеток.");
+        out.println();
+        printGrid();
+        out.println("Дальше: newmap <рельеф> — другой рельеф, presets — список, next — поколение.");
+    }
+
+    private void printPresets() {
+        out.println("Рельефы (можно писать по-русски или по-английски в верхнем регистре):");
+        for (MapPreset preset : MapPreset.values()) {
+            out.printf(Locale.ROOT, "  %-9s %s — %s%n",
+                    preset.name().toLowerCase(Locale.ROOT), preset.title(), preset.description());
+        }
+        out.println("Пример: newmap islands 0.7 0.45 5 42");
+        out.println("        newmap river 0.6 0.2 4");
     }
 
     private void printConfig() {

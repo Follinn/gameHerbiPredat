@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import ru.unik.oop.ecosystem.model.GenerationStats;
+import ru.unik.oop.ecosystem.model.MapSpec;
 import ru.unik.oop.ecosystem.model.Simulation;
 import ru.unik.oop.ecosystem.model.SimulationConfig;
 
@@ -56,6 +57,29 @@ public final class AnimationExporter {
                                 int predators, int generations, int cell, int delayCentis,
                                 Path file) throws IOException {
         Simulation simulation = new Simulation(seed, config);
+        simulation.populateRandom(herbivores, predators);
+        return export(simulation, generations, cell, delayCentis, file);
+    }
+
+    /**
+     * Записывает анимацию новой партии на сгенерированной карте.
+     *
+     * @param seed         зерно партии
+     * @param config       конфигурация
+     * @param spec         параметры карты или {@code null} для ровной карты
+     * @param herbivores   стартовое число травоядных
+     * @param predators    стартовое число хищников
+     * @param generations  число поколений (кадров)
+     * @param cell         размер клетки в пикселях
+     * @param delayCentis  задержка кадра в сотых долях секунды
+     * @param file         путь к GIF
+     * @return параметры записанного файла
+     * @throws IOException при ошибке записи
+     */
+    public static Result export(long seed, SimulationConfig config, MapSpec spec, int herbivores,
+                                int predators, int generations, int cell, int delayCentis,
+                                Path file) throws IOException {
+        Simulation simulation = new Simulation(seed, config, spec);
         simulation.populateRandom(herbivores, predators);
         return export(simulation, generations, cell, delayCentis, file);
     }

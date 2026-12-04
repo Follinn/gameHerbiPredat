@@ -29,6 +29,7 @@ public final class ConsoleRenderer {
     private static final String GREEN = "\u001B[32m";
     private static final String YELLOW = "\u001B[33m";
     private static final String CYAN = "\u001B[36m";
+    private static final String BLUE = "\u001B[34m";
 
     private static final String[] SPARK = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
 
@@ -58,11 +59,14 @@ public final class ConsoleRenderer {
     public String renderGrid(Grid grid, Collection<Creature> creatures) {
         char[][] symbols = new char[grid.height()][grid.width()];
         int[][] levels = new int[grid.height()][grid.width()];
+        boolean[][] water = new boolean[grid.height()][grid.width()];
         for (int y = 0; y < grid.height(); y++) {
             for (int x = 0; x < grid.width(); x++) {
-                int level = grid.vegetationAt(new Position(x, y));
+                Position position = new Position(x, y);
+                water[y][x] = grid.isWater(position);
+                int level = grid.vegetationAt(position);
                 levels[y][x] = level;
-                symbols[y][x] = vegetationSymbol(level);
+                symbols[y][x] = water[y][x] ? '~' : vegetationSymbol(level);
             }
         }
         for (Creature creature : creatures) {
@@ -92,6 +96,8 @@ public final class ConsoleRenderer {
                     builder.append(paint(BOLD + GREEN, "H")).append(' ');
                 } else if (symbol == 'P') {
                     builder.append(paint(BOLD + RED, "P")).append(' ');
+                } else if (water[y][x]) {
+                    builder.append(paint(BLUE, "~")).append(' ');
                 } else {
                     builder.append(paint(vegetationColor(levels[y][x]), String.valueOf(symbol)))
                             .append(' ');
@@ -108,6 +114,7 @@ public final class ConsoleRenderer {
     public String renderLegend() {
         return "H — " + paint(BOLD + GREEN, "травоядное")
                 + ", P — " + paint(BOLD + RED, "хищник")
+                + ", " + paint(BLUE, "~") + " вода"
                 + ", " + paint(DIM, "·") + " пусто"
                 + ", " + paint(GREEN, "░") + " мало травы"
                 + ", " + paint(GREEN, "▒") + " трава"

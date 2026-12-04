@@ -53,6 +53,7 @@ public final class Simulation {
     private final long seed;
     private final Random random;
     private final Grid grid;
+    private final MapSpec mapSpec;
     private final NavigableMap<Integer, Creature> creatures = new TreeMap<>();
     private final List<GenerationStats> history = new ArrayList<>();
     private int nextId = 1;
@@ -68,17 +69,37 @@ public final class Simulation {
      * @param config параметры симуляции
      */
     public Simulation(long seed, SimulationConfig config) {
+        this(seed, config, null);
+    }
+
+    /**
+     * Создаёт симуляцию с картой, сгенерированной по параметрам.
+     *
+     * <p>Карта строится отдельным генератором с тем же зерном, поэтому
+     * одинаковая карта и одинаковое зерно дают одинаковую партию.</p>
+     *
+     * @param seed   зерно генератора случайных чисел
+     * @param config параметры симуляции
+     * @param spec   параметры карты или {@code null} для ровной случайной травы
+     */
+    public Simulation(long seed, SimulationConfig config, MapSpec spec) {
         this.config = Objects.requireNonNull(config, "config");
         this.seed = seed;
         this.random = new Random(seed);
         this.grid = new Grid(config.width(), config.height());
-        for (int y = 0; y < config.height(); y++) {
-            for (int x = 0; x < config.width(); x++) {
-                int level = config.initialVegetationMax() == 0
-                        ? 0
-                        : random.nextInt(config.initialVegetationMax() + 1);
-                grid.setVegetation(new Position(x, y), level);
+        if (spec != null) {
+            MapGenerator.fill(grid, config, spec, new Random(seed));
+            this.mapSpec = spec;
+        } else {
+            for (int y = 0; y < config.height(); y++) {
+                for (int x = 0; x < config.width(); x++) {
+                    int level = config.initialVegetationMax() == 0
+                            ? 0
+                            : random.nextInt(config.initialVegetationMax() + 1);
+                    grid.setVegetation(new Position(x, y), level);
+                }
             }
+            this.mapSpec = null;
         }
     }
 
@@ -87,6 +108,13 @@ public final class Simulation {
      */
     public long seed() {
         return seed;
+    }
+
+    /**
+     * @return параметры карты или {@code null}, если карта не генерировалась
+     */
+    public MapSpec mapSpec() {
+        return mapSpec;
     }
 
     /**
@@ -179,6 +207,9 @@ public final class Simulation {
         if (!grid.contains(position)) {
             throw new InvalidMoveException("Клетка " + position + " вне решётки");
         }
+        if (grid.isWater(position)) {
+            throw new InvalidMoveException("Клетка " + position + " — вода");
+        }
         if (grid.occupantAt(position) != -1) {
             throw new InvalidMoveException("Клетка " + position + " уже занята");
         }
@@ -223,6 +254,10 @@ public final class Simulation {
             throw new IllegalArgumentException("Уровень растительности должен быть в диапазоне 0.."
                     + config.maxVegetation() + ", получено " + level);
         }
+        if (grid.isWater(position)) {
+            throw new IllegalArgumentException("Клетка " + position + " — вода, "
+                    + "растительности на ней быть не может");
+        }
         grid.setVegetation(position, level);
     }
 
@@ -245,6 +280,9 @@ public final class Simulation {
         Position target = creature.position().plus(dx, dy);
         if (!grid.contains(target)) {
             throw new InvalidMoveException("Клетка " + target + " вне решётки");
+        }
+        if (grid.isWater(target)) {
+            throw new InvalidMoveException("Клетка " + target + " — вода, туда нельзя");
         }
         if (grid.occupantAt(target) != -1) {
             throw new InvalidMoveException("Клетка " + target + " уже занята");
@@ -500,7 +538,7 @@ public final class Simulation {
     }
 
     private List<Position> shuffledNeighbors(Position position) {
-        List<Position> neighbors = new ArrayList<>(grid.neighbors(position));
+        List<Position> neighbors = new ArrayList<>(grid.passableNeighbors(position));
         Collections.shuffle(neighbors, random);
         return neighbors;
     }
@@ -523,7 +561,7 @@ public final class Simulation {
         for (int y = 0; y < config.height(); y++) {
             for (int x = 0; x < config.width(); x++) {
                 Position position = new Position(x, y);
-                if (grid.occupantAt(position) == -1) {
+                if (grid.occupantAt(position) == -1 && !grid.isWater(position)) {
                     free.add(position);
                 }
             }

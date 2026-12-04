@@ -9,6 +9,8 @@ import ru.unik.oop.ecosystem.cli.AnimationExporter;
 import ru.unik.oop.ecosystem.cli.ConsoleApp;
 import ru.unik.oop.ecosystem.cli.ConsoleRenderer;
 import ru.unik.oop.ecosystem.model.GenerationStats;
+import ru.unik.oop.ecosystem.model.MapPreset;
+import ru.unik.oop.ecosystem.model.MapSpec;
 import ru.unik.oop.ecosystem.model.Simulation;
 import ru.unik.oop.ecosystem.model.SimulationConfig;
 
@@ -48,10 +50,11 @@ public final class Main {
         boolean color = !options.containsKey("no-color") && System.getenv("NO_COLOR") == null;
 
         SimulationConfig config = configFrom(options, width, height);
+        MapSpec mapSpec = mapSpecFrom(options);
         String record = options.get("record");
         if (record != null) {
             try {
-                AnimationExporter.Result result = AnimationExporter.export(seed, config,
+                AnimationExporter.Result result = AnimationExporter.export(seed, config, mapSpec,
                         herbivores, predators, generations == 0 ? 120 : generations,
                         cell, delay, Path.of(record));
                 System.out.printf(Locale.ROOT, "Готово: %s — %d кадров, %d×%d, %.1f с%n",
@@ -64,22 +67,27 @@ public final class Main {
             return;
         }
         if (batch) {
-            runBatch(config, seed, herbivores, predators,
+            runBatch(config, mapSpec, seed, herbivores, predators,
                     generations == 0 ? 50 : generations, color);
         } else {
             new ConsoleApp(config, seed, herbivores, predators,
-                    System.in, System.out, color).run();
+                    System.in, System.out, color, mapSpec).run();
         }
     }
 
-    private static void runBatch(SimulationConfig config, long seed, int herbivores,
-                                 int predators, int generations, boolean color) {
-        Simulation simulation = new Simulation(seed, config);
+    private static void runBatch(SimulationConfig config, MapSpec mapSpec, long seed,
+                                 int herbivores, int predators, int generations,
+                                 boolean color) {
+        Simulation simulation = new Simulation(seed, config, mapSpec);
         simulation.populateRandom(herbivores, predators);
         ConsoleRenderer renderer = new ConsoleRenderer(color);
         System.out.println("Партия: решётка " + config.width() + "×" + config.height()
                 + ", зерно " + seed + ", поколений " + generations
                 + ", старт: " + herbivores + " травоядных и " + predators + " хищников.");
+        if (mapSpec != null) {
+            System.out.println("Карта: " + mapSpec + ", воды "
+                    + simulation.grid().waterCells() + " клеток.");
+        }
         System.out.println();
         int step = Math.max(1, generations / 10);
         for (int i = 1; i <= generations; i++) {
@@ -97,6 +105,23 @@ public final class Main {
         System.out.println(renderer.renderLegend());
         System.out.println();
         System.out.println(renderer.renderHistory(simulation.history()));
+    }
+
+    private static MapSpec mapSpecFrom(Map<String, String> options) {
+        if (!options.containsKey("map")) {
+            return null;
+        }
+        MapSpec spec = MapSpec.of(MapPreset.byName(options.get("map")));
+        if (options.containsKey("density")) {
+            spec = spec.withDensity(Double.parseDouble(options.get("density")));
+        }
+        if (options.containsKey("water")) {
+            spec = spec.withWaterShare(Double.parseDouble(options.get("water")));
+        }
+        if (options.containsKey("scale")) {
+            spec = spec.withScale(Integer.parseInt(options.get("scale")));
+        }
+        return spec;
     }
 
     private static SimulationConfig configFrom(Map<String, String> options, int width, int height) {
