@@ -1,64 +1,55 @@
 package ru.unik.oop.ecosystem.model;
 
+import java.util.Locale;
+
 /**
  * Пресеты рельефа для генерации карты.
  */
 public enum MapPreset {
 
-    /** Ровный луг: трава распределена случайно, без воды. */
-    MEADOW("луг", "ровная случайная трава"),
+    /** Ровный луг: трава по шуму, вода — отдельные низины. */
+    MEADOW("луг"),
 
-    /** Пятна: трава собрана в крупные пятна, между ними проплешины. */
-    PATCHES("пятна", "крупные пятна травы и проплешины"),
+    /** Пятна травы и проплешины. */
+    PATCHES("пятна"),
 
-    /** Острова: несколько круглых участков суши среди воды. */
-    ISLANDS("острова", "круглые острова среди воды"),
+    /** Суша островами среди воды. */
+    ISLANDS("острова"),
 
-    /** Река: извилистые водные потоки делят карту на части. */
-    RIVER("река", "извилистые реки и поймы"),
+    /** Извилистые реки, у берегов трава гуще. */
+    RIVER("река"),
 
-    /** Озёра: несколько круглых водоёмов среди луга. */
-    LAKES("озёра", "круглые озёра среди луга");
+    /** Круглые водоёмы среди луга. */
+    LAKES("озёра");
 
     private final String title;
-    private final String description;
 
-    MapPreset(String title, String description) {
+    MapPreset(String title) {
         this.title = title;
-        this.description = description;
     }
 
     /**
-     * @return короткое название пресета на русском
+     * @return название пресета на русском
      */
     public String title() {
         return title;
     }
 
     /**
-     * @return описание рельефа
-     */
-    public String description() {
-        return description;
-    }
-
-    /**
-     * Ищет пресет по имени без учёта регистра.
+     * Ищет пресет по английскому или русскому имени без учёта регистра.
      *
      * @param name имя пресета
-     * @return пресет
+     * @return найденный пресет
      * @throws IllegalArgumentException если имя неизвестно
      */
     public static MapPreset byName(String name) {
-        String normalized = name.trim().toLowerCase(java.util.Locale.ROOT);
+        String value = name.trim().toLowerCase(Locale.ROOT);
         for (MapPreset preset : values()) {
-            if (preset.name().toLowerCase(java.util.Locale.ROOT).equals(normalized)
-                    || preset.title.equals(normalized)) {
+            if (preset.name().toLowerCase(Locale.ROOT).equals(value) || preset.title.equals(value)) {
                 return preset;
             }
         }
-        throw new IllegalArgumentException("Неизвестный рельеф «" + name + "». Доступны: "
-                + String.join(", ", java.util.Arrays.stream(values())
-                        .map(preset -> preset.name().toLowerCase(java.util.Locale.ROOT)).toList()));
+        throw new IllegalArgumentException("Неизвестный рельеф «" + name
+                + "». Доступны: meadow, patches, islands, river, lakes");
     }
 }

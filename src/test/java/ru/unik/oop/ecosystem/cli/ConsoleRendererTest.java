@@ -8,40 +8,47 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import ru.unik.oop.ecosystem.model.Event;
 import ru.unik.oop.ecosystem.model.GenerationStats;
+import ru.unik.oop.ecosystem.model.MapSpec;
 import ru.unik.oop.ecosystem.model.Position;
 import ru.unik.oop.ecosystem.model.Simulation;
 import ru.unik.oop.ecosystem.model.SimulationConfig;
+import ru.unik.oop.ecosystem.model.Species;
 
 /**
- * Проверки слоя вывода: текст без ANSI-кодов, понятные подписи, сводка событий.
+ * Проверки текстового вывода.
  */
 class ConsoleRendererTest {
 
     private final ConsoleRenderer renderer = new ConsoleRenderer(false);
 
     @Test
-    void gridShowsCreaturesAndLegend() {
-        Simulation simulation = new Simulation(1L,
-                SimulationConfig.builder(4, 3).initialVegetationMax(0).vegetationGrowth(0).build());
-        simulation.placeHerbivore(new Position(1, 1), 10, 0);
-        simulation.placePredator(new Position(2, 0), 10, 0);
+    void gridShowsCreaturesAndWater() {
+        Simulation simulation = new Simulation(1, SimulationConfig.standard(6, 4),
+                MapSpec.empty());
+        simulation.placeCreature(Species.HERBIVORE, new Position(1, 1), 10, 0);
+        simulation.placeCreature(Species.PREDATOR, new Position(2, 0), 10, 0);
 
         String grid = renderer.renderGrid(simulation.grid(), simulation.creatures());
 
         assertTrue(grid.contains("H"));
         assertTrue(grid.contains("P"));
-        assertEquals(4, grid.lines().count());
         assertFalse(grid.contains("\u001B"));
-        assertTrue(renderer.renderLegend().contains("травоядное"));
+        assertEquals(5, grid.lines().count());
     }
 
     @Test
-    void panelShowsGenerationAndDelta() {
-        GenerationStats before = new GenerationStats(1, 5, 2, 10, 1.0, 2.0, 0, 0);
-        GenerationStats after = new GenerationStats(2, 7, 1, 12, 1.0, 2.0, 3, 1);
+    void legendExplainsSymbols() {
+        String legend = renderer.renderLegend();
+        assertTrue(legend.contains("травоядное"));
+        assertTrue(legend.contains("вода"));
+    }
 
-        String panel = renderer.renderStatsPanel(after,
-                before, SimulationConfig.standard(4, 4));
+    @Test
+    void panelShowsGenerationAndChange() {
+        GenerationStats before = new GenerationStats(1, 5, 2, 10, 1, 2, 0, 0);
+        GenerationStats after = new GenerationStats(2, 7, 1, 12, 1, 2, 3, 1);
+
+        String panel = renderer.renderPanel(after, before, SimulationConfig.standard(4, 4));
 
         assertTrue(panel.contains("Поколение 2"));
         assertTrue(panel.contains("▲2"));
@@ -49,13 +56,12 @@ class ConsoleRendererTest {
     }
 
     @Test
-    void digestSummarisesHuntsBirthsAndDeaths() {
+    void digestSummarisesEvents() {
         List<Event> events = List.of(
                 new Event.AteCreature(2, 3, new Position(1, 1), 9),
-                new Event.Born(2, 4, ru.unik.oop.ecosystem.model.Species.HERBIVORE,
-                        new Position(0, 1)),
-                new Event.Died(5, ru.unik.oop.ecosystem.model.Species.PREDATOR,
-                        new Position(2, 2), Event.DeathCause.STARVATION));
+                new Event.Born(2, 4, Species.HERBIVORE, new Position(0, 1)),
+                new Event.Died(5, Species.PREDATOR, new Position(2, 2),
+                        Event.DeathCause.STARVATION));
 
         String digest = renderer.renderDigest(events);
 
@@ -66,27 +72,27 @@ class ConsoleRendererTest {
     }
 
     @Test
-    void digestHandlesEmptyGeneration() {
-        assertTrue(renderer.renderDigest(List.of()).contains("Тишина"));
+    void digestHandlesQuietGeneration() {
+        assertTrue(renderer.renderDigest(List.of()).contains("Никто"));
     }
 
     @Test
-    void chartAndHistoryAreNotEmpty() {
-        Simulation simulation = new Simulation(3L, SimulationConfig.standard(6, 6));
+    void historyChartAndStatsAreFilled() {
+        Simulation simulation = new Simulation(3, SimulationConfig.standard(6, 6));
         simulation.populateRandom(4, 2);
         for (int i = 0; i < 5; i++) {
             simulation.step();
         }
 
-        assertTrue(renderer.renderChart(simulation.history()).contains("травоядные"));
         assertTrue(renderer.renderHistory(simulation.history()).contains("пок."));
+        assertTrue(renderer.renderChart(simulation.history()).contains("травоядные"));
         assertTrue(renderer.renderStats(simulation.snapshotStats()).contains("Поколение 5"));
     }
 
     @Test
-    void colorModeAddsAnsiCodes() {
+    void colorModeAddsEscapeCodes() {
         ConsoleRenderer colored = new ConsoleRenderer(true);
-        Simulation simulation = new Simulation(1L, SimulationConfig.standard(3, 3));
+        Simulation simulation = new Simulation(1, SimulationConfig.standard(3, 3));
 
         assertTrue(colored.renderGrid(simulation.grid(), simulation.creatures())
                 .contains("\u001B["));

@@ -1,13 +1,10 @@
 package ru.unik.oop.ecosystem.model;
 
-import java.util.Objects;
-
 /**
- * Существо на решётке: травоядное или хищник.
+ * Существо на решётке: вид, позиция, энергия и возраст.
  *
- * <p>Существо хранит идентификатор, вид, позицию, энергию и возраст.
- * Энергия и возраст меняются только внутри {@link Simulation}; публично
- * доступны лишь методы чтения.</p>
+ * <p>Поля меняются только из {@link Simulation}; снаружи доступны чтение
+ * и неизменяемые производные объекты.</p>
  */
 public final class Creature {
 
@@ -19,14 +16,14 @@ public final class Creature {
 
     Creature(int id, Species species, Position position, int energy, int age) {
         this.id = id;
-        this.species = Objects.requireNonNull(species, "species");
-        this.position = Objects.requireNonNull(position, "position");
+        this.species = species;
+        this.position = position;
         this.energy = energy;
         this.age = age;
     }
 
     /**
-     * @return уникальный идентификатор существа в пределах симуляции
+     * @return номер существа в пределах симуляции
      */
     public int id() {
         return id;
@@ -40,14 +37,14 @@ public final class Creature {
     }
 
     /**
-     * @return текущая позиция на решётке
+     * @return текущая клетка
      */
     public Position position() {
         return position;
     }
 
     /**
-     * @return текущий запас энергии
+     * @return запас энергии
      */
     public int energy() {
         return energy;
@@ -60,31 +57,29 @@ public final class Creature {
         return age;
     }
 
-    /**
-     * @return {@code true}, если запас энергии положителен
-     */
-    public boolean isAlive() {
-        return energy > 0;
-    }
-
     void moveTo(Position target) {
         this.position = target;
+    }
+
+    void addEnergy(int amount) {
+        this.energy += amount;
+    }
+
+    void gainEnergy(int amount, int limit) {
+        this.energy = Math.min(limit, this.energy + amount);
     }
 
     void spendEnergy(int amount) {
         this.energy -= amount;
     }
 
-    void gainEnergy(int amount, int cap) {
-        this.energy = Math.min(cap, this.energy + amount);
-    }
-
-    void ageOneGeneration() {
+    void growOlder() {
         this.age++;
     }
 
     @Override
     public String toString() {
-        return "#" + id + " " + species + " " + position + " energy=" + energy + " age=" + age;
+        return "#" + id + " " + species.title() + " " + position
+                + " энергия " + energy + " возраст " + age;
     }
 }

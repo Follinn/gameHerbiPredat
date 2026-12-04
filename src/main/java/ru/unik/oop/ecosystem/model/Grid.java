@@ -1,20 +1,16 @@
 package ru.unik.oop.ecosystem.model;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 /**
- * Решётка клеток: уровень растительности, вода и занятость существом.
+ * Решётка клеток: растительность, вода и занятость существом.
  *
- * <p>Каждая клетка хранит целочисленный уровень растительности
- * от {@code 0} до {@link SimulationConfig#maxVegetation()} и идентификатор
- * находящегося в ней существа ({@code -1} — клетка свободна).
- * В одной клетке может находиться не более одного существа.</p>
- *
- * <p>Клетка может быть водой: на воде нет растительности, существа
- * не могут в неё войти. Вода создаётся генератором карты
- * ({@link MapGenerator}) и делает рельеф разнообразнее.</p>
+ * <p>У клетки есть уровень растительности {@code 0..maxVegetation},
+ * признак воды и номер существа ({@code -1} — клетка свободна).
+ * На воде растительности нет, и существа туда не заходят.</p>
  */
 public final class Grid {
 
@@ -27,11 +23,11 @@ public final class Grid {
     private final int width;
     private final int height;
     private final int[][] vegetation;
-    private final int[][] occupant;
     private final boolean[][] water;
+    private final int[][] occupant;
 
     /**
-     * Создаёт пустую решётку заданного размера без воды.
+     * Создаёт пустую решётку без воды.
      *
      * @param width  ширина, больше нуля
      * @param height высота, больше нуля
@@ -45,9 +41,11 @@ public final class Grid {
         this.width = width;
         this.height = height;
         this.vegetation = new int[height][width];
-        this.occupant = new int[height][width];
         this.water = new boolean[height][width];
-        clearOccupants();
+        this.occupant = new int[height][width];
+        for (int[] row : occupant) {
+            Arrays.fill(row, -1);
+        }
     }
 
     /**
@@ -65,10 +63,8 @@ public final class Grid {
     }
 
     /**
-     * Проверяет, находится ли позиция в границах решётки.
-     *
      * @param position проверяемая позиция
-     * @return {@code true}, если позиция принадлежит решётке
+     * @return {@code true}, если позиция внутри решётки
      */
     public boolean contains(Position position) {
         return position.x() >= 0 && position.x() < width
@@ -78,58 +74,47 @@ public final class Grid {
     /**
      * @param position позиция внутри решётки
      * @return {@code true}, если клетка занята водой
-     * @throws IllegalArgumentException если позиция вне решётки
      */
     public boolean isWater(Position position) {
-        requireInside(position);
         return water[position.y()][position.x()];
     }
 
     /**
-     * Проверяет, может ли существо находиться в клетке: она внутри решётки
-     * и не является водой.
-     *
      * @param position проверяемая позиция
-     * @return {@code true}, если клетка проходима
+     * @return {@code true}, если клетка внутри решётки и не занята водой
      */
-    public boolean isPassable(Position position) {
+    public boolean isLand(Position position) {
         return contains(position) && !water[position.y()][position.x()];
     }
 
     /**
      * @param position позиция внутри решётки
-     * @return уровень растительности клетки; на воде всегда {@code 0}
-     * @throws IllegalArgumentException если позиция вне решётки
+     * @return уровень растительности клетки, на воде всегда 0
      */
     public int vegetationAt(Position position) {
-        requireInside(position);
         return vegetation[position.y()][position.x()];
     }
 
     /**
      * @param position позиция внутри решётки
-     * @return идентификатор существа в клетке или {@code -1}, если клетка свободна
-     * @throws IllegalArgumentException если позиция вне решётки
+     * @return номер существа в клетке или {@code -1}, если клетка свободна
      */
     public int occupantAt(Position position) {
-        requireInside(position);
         return occupant[position.y()][position.x()];
     }
 
     /**
-     * Возвращает соседние клетки в пределах решётки (окрестность Мура,
-     * до восьми клеток), включая воду. Порядок обхода фиксирован.
+     * Возвращает соседние клетки, в которые можно войти: восемь направлений
+     * без выхода за границы и без воды.
      *
      * @param position позиция внутри решётки
-     * @return список соседних позиций
-     * @throws IllegalArgumentException если позиция вне решётки
+     * @return список соседних проходимых клеток
      */
     public List<Position> neighbors(Position position) {
-        requireInside(position);
         List<Position> result = new ArrayList<>(8);
-        for (int[] d : DIRECTIONS) {
-            Position candidate = new Position(position.x() + d[0], position.y() + d[1]);
-            if (contains(candidate)) {
+        for (int[] direction : DIRECTIONS) {
+            Position candidate = position.plus(direction[0], direction[1]);
+            if (isLand(candidate)) {
                 result.add(candidate);
             }
         }
@@ -137,25 +122,7 @@ public final class Grid {
     }
 
     /**
-     * Возвращает соседние клетки, в которые существо может войти:
-     * без воды и без выхода за границы.
-     *
-     * @param position позиция внутри решётки
-     * @return список проходимых соседних позиций
-     * @throws IllegalArgumentException если позиция вне решётки
-     */
-    public List<Position> passableNeighbors(Position position) {
-        List<Position> result = new ArrayList<>(8);
-        for (Position candidate : neighbors(position)) {
-            if (!isWater(candidate)) {
-                result.add(candidate);
-            }
-        }
-        return Collections.unmodifiableList(result);
-    }
-
-    /**
-     * @return число клеток, занятых водой
+     * @return количество клеток воды
      */
     public int waterCells() {
         int count = 0;
@@ -170,7 +137,6 @@ public final class Grid {
     }
 
     void setWater(Position position, boolean value) {
-        requireInside(position);
         water[position.y()][position.x()] = value;
         if (value) {
             vegetation[position.y()][position.x()] = 0;
@@ -178,25 +144,16 @@ public final class Grid {
     }
 
     void setVegetation(Position position, int level) {
-        requireInside(position);
         vegetation[position.y()][position.x()] = level;
     }
 
     void setOccupant(Position position, int creatureId) {
-        requireInside(position);
         occupant[position.y()][position.x()] = creatureId;
     }
 
     void clearOccupants() {
         for (int[] row : occupant) {
-            java.util.Arrays.fill(row, -1);
-        }
-    }
-
-    private void requireInside(Position position) {
-        if (!contains(position)) {
-            throw new IllegalArgumentException("Позиция " + position + " вне решётки "
-                    + width + "x" + height);
+            Arrays.fill(row, -1);
         }
     }
 }

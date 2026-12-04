@@ -4,13 +4,13 @@ package ru.unik.oop.ecosystem.model;
  * Статистика одного поколения.
  *
  * @param generation      номер поколения
- * @param herbivores      численность травоядных после пересчёта
- * @param predators       численность хищников после пересчёта
+ * @param herbivores      численность травоядных
+ * @param predators       численность хищников
  * @param vegetation      суммарная растительность на решётке
- * @param herbivoreEnergy средняя энергия травоядных (0, если их нет)
- * @param predatorEnergy  средняя энергия хищников (0, если их нет)
- * @param births          число рождений в этом поколении
- * @param deaths          число смертей в этом поколении
+ * @param herbivoreEnergy средняя энергия травоядных
+ * @param predatorEnergy  средняя энергия хищников
+ * @param births          число рождений за поколение
+ * @param deaths          число смертей за поколение
  */
 public record GenerationStats(
         int generation,
@@ -25,7 +25,7 @@ public record GenerationStats(
     /**
      * @return суммарная численность существ
      */
-    public int totalCreatures() {
+    public int creatures() {
         return herbivores + predators;
     }
 }

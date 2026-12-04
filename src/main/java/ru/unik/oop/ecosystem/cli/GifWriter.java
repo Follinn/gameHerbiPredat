@@ -6,50 +6,49 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Кодировщик анимированного GIF89a на стандартной библиотеке.
+ * Кодировщик анимированного GIF89a без внешних библиотек.
  *
- * <p>Класс не зависит от сторонних библиотек: изображение кодируется
- * индексированными цветами с палитрой и сжатием LZW, как требует формат.
- * Каждый кадр передаётся массивом индексов палитры длиной
- * {@code width * height}.</p>
+ * <p>Кадр — массив номеров цветов палитры длиной {@code width * height}.
+ * Сжатие LZW по правилам формата GIF, кадры зациклены.</p>
  */
 public final class GifWriter implements AutoCloseable {
 
     private final OutputStream out;
     private final int width;
     private final int height;
+    private final int delay;
     private final int[] palette;
-    private final int tableSize;
     private final int colorBits;
-    private final int delayCentis;
     private int frames;
 
     /**
-     * @param out         поток вывода
-     * @param width       ширина кадра в пикселях
-     * @param height      высота кадра в пикселях
-     * @param palette     палитра: тройки RGB подряд
-     * @param delayCentis задержка кадра в сотых долях секунды
-     * @param loopCount   число повторов, {@code 0} — бесконечно
+     * @param out     поток записи
+     * @param width   ширина кадра
+     * @param height  высота кадра
+     * @param palette палитра: тройки RGB подряд
+     * @param delay   задержка кадра в сотых долях секунды
      * @throws IOException при ошибке записи
      */
-    public GifWriter(OutputStream out, int width, int height, int[] palette,
-                     int delayCentis, int loopCount) throws IOException {
+    public GifWriter(OutputStream out, int width, int height, int[] palette, int delay)
+            throws IOException {
         if (width <= 0 || height <= 0) {
             throw new IllegalArgumentException("Размер кадра должен быть положительным");
         }
-        if (palette.length % 3 != 0 || palette.length < 3) {
+        if (palette.length < 3 || palette.length % 3 != 0) {
             throw new IllegalArgumentException("Палитра должна содержать тройки RGB");
         }
         this.out = out;
         this.width = width;
         this.height = height;
         this.palette = palette.clone();
-        this.delayCentis = Math.max(2, delayCentis);
-        int colors = palette.length / 3;
-        this.tableSize = nextPowerOfTwo(Math.max(2, colors));
+        this.delay = Math.max(2, delay);
+        int colors = Math.max(2, palette.length / 3);
+        int tableSize = 2;
+        while (tableSize < colors) {
+            tableSize <<= 1;
+        }
         this.colorBits = Integer.numberOfTrailingZeros(tableSize);
-        writeHeader(loopCount);
+        writeHeader(tableSize);
     }
 
     /**
@@ -62,24 +61,22 @@ public final class GifWriter implements AutoCloseable {
     /**
      * Записывает один кадр.
      *
-     * @param indices индексы палитры длиной {@code width * height}
+     * @param pixels номера цветов палитры
      * @throws IOException при ошибке записи
      */
-    public void writeFrame(byte[] indices) throws IOException {
-        if (indices.length != width * height) {
-            throw new IllegalArgumentException("Кадр должен содержать " + (width * height)
-                    + " пикселей, получено " + indices.length);
+    public void writeFrame(byte[] pixels) throws IOException {
+        if (pixels.length != width * height) {
+            throw new IllegalArgumentException("Кадр должен содержать " + width * height
+                    + " клеток, получено " + pixels.length);
         }
-        // Графическое управление: задержка кадра.
         out.write(0x21);
         out.write(0xF9);
         out.write(0x04);
-        out.write(0x04); // disposal = 1 (оставить изображение), прозрачности нет
-        writeShort(delayCentis);
+        out.write(0x04);
+        writeShort(delay);
         out.write(0x00);
         out.write(0x00);
 
-        // Дескриптор изображения.
         out.write(0x2C);
         writeShort(0);
         writeShort(0);
@@ -89,7 +86,7 @@ public final class GifWriter implements AutoCloseable {
 
         int minCodeSize = Math.max(2, colorBits);
         out.write(minCodeSize);
-        writeBlocks(compress(indices, minCodeSize));
+        writeBlocks(compress(pixels, minCodeSize));
         out.write(0x00);
         frames++;
     }
@@ -100,48 +97,47 @@ public final class GifWriter implements AutoCloseable {
         out.flush();
     }
 
-    private void writeHeader(int loopCount) throws IOException {
-        out.write('G');
-        out.write('I');
-        out.write('F');
-        out.write('8');
-        out.write('9');
-        out.write('a');
+    private void writeHeader(int tableSize) throws IOException {
+        for (char c : "GIF89a".toCharArray()) {
+            out.write(c);
+        }
         writeShort(width);
         writeShort(height);
         out.write(0x80 | ((colorBits - 1) << 4) | (colorBits - 1));
         out.write(0x00);
         out.write(0x00);
         for (int i = 0; i < tableSize; i++) {
-            int offset = i * 3;
-            out.write(offset < palette.length ? palette[offset] : 0);
-            out.write(offset + 1 < palette.length ? palette[offset + 1] : 0);
-            out.write(offset + 2 < palette.length ? palette[offset + 2] : 0);
+            out.write(i * 3 < palette.length ? palette[i * 3] : 0);
+            out.write(i * 3 + 1 < palette.length ? palette[i * 3 + 1] : 0);
+            out.write(i * 3 + 2 < palette.length ? palette[i * 3 + 2] : 0);
         }
-        if (loopCount >= 0) {
-            out.write(0x21);
-            out.write(0xFF);
-            out.write(0x0B);
-            for (char c : "NETSCAPE2.0".toCharArray()) {
-                out.write(c);
-            }
-            out.write(0x03);
-            out.write(0x01);
-            writeShort(loopCount);
-            out.write(0x00);
+        // Бесконечное повторение.
+        out.write(0x21);
+        out.write(0xFF);
+        out.write(0x0B);
+        for (char c : "NETSCAPE2.0".toCharArray()) {
+            out.write(c);
         }
+        out.write(0x03);
+        out.write(0x01);
+        writeShort(0);
+        out.write(0x00);
     }
 
     private void writeBlocks(byte[] data) throws IOException {
-        int offset = 0;
-        while (offset < data.length) {
+        for (int offset = 0; offset < data.length; offset += 255) {
             int size = Math.min(255, data.length - offset);
             out.write(size);
             out.write(data, offset, size);
-            offset += size;
         }
     }
 
+    private void writeShort(int value) throws IOException {
+        out.write(value & 0xFF);
+        out.write((value >> 8) & 0xFF);
+    }
+
+    /** Сжатие LZW: коды переменной длины, младшие биты вперёд. */
     private byte[] compress(byte[] pixels, int minCodeSize) {
         int clearCode = 1 << minCodeSize;
         int endCode = clearCode + 1;
@@ -150,7 +146,7 @@ public final class GifWriter implements AutoCloseable {
         int maxCode = (1 << codeSize) - 1;
         Map<Integer, Integer> dictionary = new HashMap<>();
 
-        BitWriter bits = new BitWriter();
+        BitBuffer bits = new BitBuffer();
         bits.write(clearCode, codeSize);
         int prefix = pixels[0] & 0xFF;
         for (int i = 1; i < pixels.length; i++) {
@@ -182,27 +178,14 @@ public final class GifWriter implements AutoCloseable {
         return bits.toBytes();
     }
 
-    private void writeShort(int value) throws IOException {
-        out.write(value & 0xFF);
-        out.write((value >> 8) & 0xFF);
-    }
-
-    private static int nextPowerOfTwo(int value) {
-        int result = 2;
-        while (result < value) {
-            result <<= 1;
-        }
-        return result;
-    }
-
-    /** Упаковка кодов переменной длины в байты, младшие биты вперёд. */
-    private static final class BitWriter {
+    /** Накопитель битов: записывает коды переменной длины. */
+    private static final class BitBuffer {
         private final java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
         private int buffer;
         private int bitCount;
 
         void write(int code, int codeSize) {
-            buffer |= (code << bitCount);
+            buffer |= code << bitCount;
             bitCount += codeSize;
             while (bitCount >= 8) {
                 bytes.write(buffer & 0xFF);

@@ -1,15 +1,12 @@
 package ru.unik.oop.ecosystem.model;
 
 /**
- * Исключение при недопустимом ходе: клетка вне решётки или уже занята.
- *
- * <p>Модель бросает это исключение, а консольный слой перехватывает его
- * и выводит сообщение пользователю, не изменяя состояние симуляции.</p>
+ * Недопустимый ход: клетка вне решётки, занята существом или покрыта водой.
  */
 public class InvalidMoveException extends RuntimeException {
 
     /**
-     * @param message описание причины
+     * @param message причина отказа
      */
     public InvalidMoveException(String message) {
         super(message);

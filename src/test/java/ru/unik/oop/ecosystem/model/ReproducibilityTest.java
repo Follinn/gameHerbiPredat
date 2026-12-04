@@ -7,11 +7,11 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Проверки воспроизводимости: одно зерно — одна и та же партия.
+ * Проверки воспроизводимости: одно зерно — одна партия.
  */
 class ReproducibilityTest {
 
-    private static String signature(Simulation simulation) {
+    private static String state(Simulation simulation) {
         StringBuilder builder = new StringBuilder();
         for (Creature creature : simulation.creatures()) {
             builder.append(creature).append('|');
@@ -20,9 +20,9 @@ class ReproducibilityTest {
     }
 
     @Test
-    void sameSeedProducesSameStatsAndState() {
-        Simulation first = new Simulation(777L, SimulationConfig.standard(12, 12));
-        Simulation second = new Simulation(777L, SimulationConfig.standard(12, 12));
+    void sameSeedGivesSameGame() {
+        Simulation first = new Simulation(777, SimulationConfig.standard(12, 12));
+        Simulation second = new Simulation(777, SimulationConfig.standard(12, 12));
         first.populateRandom(10, 4);
         second.populateRandom(10, 4);
 
@@ -31,13 +31,13 @@ class ReproducibilityTest {
         }
 
         assertEquals(first.history(), second.history());
-        assertEquals(signature(first), signature(second));
+        assertEquals(state(first), state(second));
     }
 
     @Test
-    void sameSeedProducesSameEventSequence() {
-        Simulation first = new Simulation(99L, SimulationConfig.standard(10, 10));
-        Simulation second = new Simulation(99L, SimulationConfig.standard(10, 10));
+    void sameSeedGivesSameEvents() {
+        Simulation first = new Simulation(99, SimulationConfig.standard(10, 10));
+        Simulation second = new Simulation(99, SimulationConfig.standard(10, 10));
         first.populateRandom(8, 3);
         second.populateRandom(8, 3);
 
@@ -49,9 +49,9 @@ class ReproducibilityTest {
     }
 
     @Test
-    void differentSeedsProduceDifferentGames() {
-        Simulation first = new Simulation(1L, SimulationConfig.standard(20, 20));
-        Simulation second = new Simulation(2L, SimulationConfig.standard(20, 20));
+    void differentSeedsGiveDifferentGames() {
+        Simulation first = new Simulation(1, SimulationConfig.standard(20, 20));
+        Simulation second = new Simulation(2, SimulationConfig.standard(20, 20));
         first.populateRandom(15, 5);
         second.populateRandom(15, 5);
 
@@ -60,12 +60,12 @@ class ReproducibilityTest {
             second.step();
         }
 
-        assertNotEquals(signature(first), signature(second));
+        assertNotEquals(state(first), state(second));
     }
 
     @Test
-    void historyHasOneEntryPerGeneration() {
-        Simulation simulation = new Simulation(5L, SimulationConfig.standard(8, 8));
+    void historyHasEntryPerGeneration() {
+        Simulation simulation = new Simulation(5, SimulationConfig.standard(8, 8));
         simulation.populateRandom(4, 2);
 
         for (int i = 0; i < 12; i++) {
