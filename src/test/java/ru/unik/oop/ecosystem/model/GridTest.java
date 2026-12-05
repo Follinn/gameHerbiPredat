@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 /**
- * Проверки решётки: размеры, соседи, вода и растительность.
+ * Проверки решётки: размеры, соседи и растительность.
  */
 class GridTest {
 
@@ -41,30 +41,6 @@ class GridTest {
         assertEquals(3, grid.neighbors(new Position(0, 0)).size());
         assertEquals(5, grid.neighbors(new Position(0, 2)).size());
         assertEquals(8, grid.neighbors(new Position(2, 2)).size());
-    }
-
-    @Test
-    void waterIsNotNeighborAndHasNoGrass() {
-        Grid grid = new Grid(3, 3);
-        Position water = new Position(1, 1);
-        grid.setWater(water, true);
-
-        assertTrue(grid.isWater(water));
-        assertFalse(grid.isLand(water));
-        assertEquals(0, grid.vegetationAt(water));
-        assertFalse(grid.neighbors(new Position(0, 0)).contains(water));
-        assertEquals(1, grid.waterCells());
-    }
-
-    @Test
-    void waterClearsVegetation() {
-        Grid grid = new Grid(3, 3);
-        Position position = new Position(1, 1);
-        grid.setVegetation(position, 7);
-
-        grid.setWater(position, true);
-
-        assertEquals(0, grid.vegetationAt(position));
     }
 
     @Test

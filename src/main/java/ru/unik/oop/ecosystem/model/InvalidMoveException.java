@@ -1,7 +1,7 @@
 package ru.unik.oop.ecosystem.model;
 
 /**
- * Недопустимый ход: клетка вне решётки, занята существом или покрыта водой.
+ * Недопустимый ход: клетка вне решётки или занята существом.
  */
 public class InvalidMoveException extends RuntimeException {
 

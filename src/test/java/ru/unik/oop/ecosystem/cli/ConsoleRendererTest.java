@@ -7,8 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import ru.unik.oop.ecosystem.model.Event;
-import ru.unik.oop.ecosystem.model.GenerationStats;
-import ru.unik.oop.ecosystem.model.MapSpec;
 import ru.unik.oop.ecosystem.model.Position;
 import ru.unik.oop.ecosystem.model.Simulation;
 import ru.unik.oop.ecosystem.model.SimulationConfig;
@@ -22,9 +20,8 @@ class ConsoleRendererTest {
     private final ConsoleRenderer renderer = new ConsoleRenderer(false);
 
     @Test
-    void gridShowsCreaturesAndWater() {
-        Simulation simulation = new Simulation(1, SimulationConfig.standard(6, 4),
-                MapSpec.empty());
+    void gridShowsCreatures() {
+        Simulation simulation = new Simulation(1, SimulationConfig.standard(6, 4));
         simulation.placeCreature(Species.HERBIVORE, new Position(1, 1), 10, 0);
         simulation.placeCreature(Species.PREDATOR, new Position(2, 0), 10, 0);
 
@@ -40,19 +37,7 @@ class ConsoleRendererTest {
     void legendExplainsSymbols() {
         String legend = renderer.renderLegend();
         assertTrue(legend.contains("травоядное"));
-        assertTrue(legend.contains("вода"));
-    }
-
-    @Test
-    void panelShowsGenerationAndChange() {
-        GenerationStats before = new GenerationStats(1, 5, 2, 10, 1, 2, 0, 0);
-        GenerationStats after = new GenerationStats(2, 7, 1, 12, 1, 2, 3, 1);
-
-        String panel = renderer.renderPanel(after, before, SimulationConfig.standard(4, 4));
-
-        assertTrue(panel.contains("Поколение 2"));
-        assertTrue(panel.contains("▲2"));
-        assertTrue(panel.contains("▼1"));
+        assertTrue(legend.contains("хищник"));
     }
 
     @Test
@@ -77,7 +62,7 @@ class ConsoleRendererTest {
     }
 
     @Test
-    void historyChartAndStatsAreFilled() {
+    void historyAndStatsAreFilled() {
         Simulation simulation = new Simulation(3, SimulationConfig.standard(6, 6));
         simulation.populateRandom(4, 2);
         for (int i = 0; i < 5; i++) {
@@ -85,7 +70,6 @@ class ConsoleRendererTest {
         }
 
         assertTrue(renderer.renderHistory(simulation.history()).contains("пок."));
-        assertTrue(renderer.renderChart(simulation.history()).contains("травоядные"));
         assertTrue(renderer.renderStats(simulation.snapshotStats()).contains("Поколение 5"));
     }
 

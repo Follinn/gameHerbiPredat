@@ -27,9 +27,9 @@ class FullGameTest {
         GenerationStats stats = runFixedGame().snapshotStats();
 
         assertEquals(40, stats.generation());
-        assertEquals(228, stats.herbivores());
-        assertEquals(4, stats.predators());
-        assertEquals(352, stats.vegetation());
+        assertEquals(233, stats.herbivores());
+        assertEquals(6, stats.predators());
+        assertEquals(362, stats.vegetation());
         assertEquals(40, runFixedGame().history().size());
     }
 
@@ -59,8 +59,7 @@ class FullGameTest {
 
     @Test
     void emptyMapGrowsGrassWithoutEvents() {
-        Simulation simulation = new Simulation(11, SimulationConfig.standard(6, 6),
-                MapSpec.empty());
+        Simulation simulation = TestMaps.empty(11, SimulationConfig.standard(6, 6));
 
         GenerationResult result = simulation.step();
 

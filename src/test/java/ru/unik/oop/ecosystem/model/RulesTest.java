@@ -18,7 +18,7 @@ class RulesTest {
     }
 
     private static Simulation simulation() {
-        return new Simulation(1, plain(), MapSpec.empty());
+        return TestMaps.empty(1, plain());
     }
 
     @Test
@@ -104,6 +104,16 @@ class RulesTest {
     }
 
     @Test
+    void predatorCanHuntPreyThatHasNowhereToMove() {
+        Simulation simulation = new Simulation(1, SimulationConfig.standard(2, 1));
+        int prey = simulation.placeCreature(Species.HERBIVORE, new Position(0, 0), 20, 0);
+        simulation.placeCreature(Species.PREDATOR, new Position(1, 0), 40, 0);
+
+        assertEquals(1, simulation.step().stats().deaths());
+        assertTrue(simulation.creature(prey).isEmpty());
+    }
+
+    @Test
     void predatorIgnoresGrass() {
         Simulation simulation = simulation();
         simulation.setVegetation(new Position(2, 2), 5);
@@ -160,7 +170,7 @@ class RulesTest {
     @Test
     void breedingNeedsFreeNeighbourCell() {
         SimulationConfig config = SimulationConfig.standard(1, 1).withVegetationGrowth(0);
-        Simulation simulation = new Simulation(1, config, MapSpec.empty());
+        Simulation simulation = TestMaps.empty(1, config);
         int parentId = simulation.placeCreature(Species.HERBIVORE, new Position(0, 0), 50, 5);
 
         simulation.step();
@@ -196,7 +206,7 @@ class RulesTest {
         SimulationConfig config = SimulationConfig.standard(3, 3)
                 .withVegetationGrowth(2)
                 .withMaxVegetation(3);
-        Simulation simulation = new Simulation(1, config, MapSpec.empty());
+        Simulation simulation = TestMaps.empty(1, config);
 
         simulation.step();
         assertEquals(2, simulation.grid().vegetationAt(new Position(0, 0)));

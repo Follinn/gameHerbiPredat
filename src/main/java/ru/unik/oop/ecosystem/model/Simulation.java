@@ -16,7 +16,7 @@ import java.util.TreeMap;
 /**
  * Симуляция экосистемы на решётке.
  *
- * <p>Состояние: решётка с травой и водой плюс существа двух видов.
+ * <p>Состояние: решётка с травой плюс существа двух видов.
  * Поколение ({@link #step()}) пересчитывается целиком: сначала все существа
  * выбирают действие по текущему состоянию, потом изменения применяются.
  * Модель ничего не печатает — она возвращает события и статистику.</p>
@@ -39,7 +39,6 @@ import java.util.TreeMap;
 public final class Simulation {
 
     private final SimulationConfig config;
-    private final MapSpec mapSpec;
     private final long seed;
     private final Random random;
     private final Grid grid;
@@ -55,23 +54,15 @@ public final class Simulation {
      * @param config параметры симуляции
      */
     public Simulation(long seed, SimulationConfig config) {
-        this(seed, config, MapSpec.meadow());
-    }
-
-    /**
-     * Создаёт симуляцию на карте, сгенерированной по параметрам.
-     *
-     * @param seed   зерно генератора
-     * @param config параметры симуляции
-     * @param mapSpec параметры карты
-     */
-    public Simulation(long seed, SimulationConfig config, MapSpec mapSpec) {
         this.config = Objects.requireNonNull(config, "config");
-        this.mapSpec = Objects.requireNonNull(mapSpec, "mapSpec");
         this.seed = seed;
         this.random = new Random(seed);
         this.grid = new Grid(config.width(), config.height());
-        MapGenerator.fill(grid, config, mapSpec, new Random(seed));
+        for (int y = 0; y < grid.height(); y++) {
+            for (int x = 0; x < grid.width(); x++) {
+                grid.setVegetation(new Position(x, y), random.nextInt(config.maxVegetation() + 1));
+            }
+        }
     }
 
     /**
@@ -86,13 +77,6 @@ public final class Simulation {
      */
     public SimulationConfig config() {
         return config;
-    }
-
-    /**
-     * @return параметры карты
-     */
-    public MapSpec mapSpec() {
-        return mapSpec;
     }
 
     /**
@@ -132,23 +116,20 @@ public final class Simulation {
     }
 
     /**
-     * Ставит существо в свободную клетку суши.
+     * Ставит существо в свободную клетку.
      *
      * @param species вид
      * @param position клетка
      * @param energy стартовая энергия, больше нуля
      * @param age    стартовый возраст, не меньше нуля
      * @return номер нового существа
-     * @throws InvalidMoveException если клетка вне решётки, занята или вода
+     * @throws InvalidMoveException если клетка вне решётки, занята
      * @throws IllegalArgumentException если энергия или возраст недопустимы
      */
     public int placeCreature(Species species, Position position, int energy, int age) {
         Objects.requireNonNull(species, "species");
         if (!grid.contains(position)) {
             throw new InvalidMoveException("Клетка " + position + " вне решётки");
-        }
-        if (grid.isWater(position)) {
-            throw new InvalidMoveException("Клетка " + position + " — вода");
         }
         if (grid.occupantAt(position) != -1) {
             throw new InvalidMoveException("Клетка " + position + " уже занята");
@@ -173,11 +154,21 @@ public final class Simulation {
      * @param predators  сколько хищников
      */
     public void populateRandom(int herbivores, int predators) {
-        for (int i = 0; i < herbivores; i++) {
-            placeRandom(Species.HERBIVORE);
+        List<Position> free = new ArrayList<>();
+        for (int y = 0; y < grid.height(); y++) {
+            for (int x = 0; x < grid.width(); x++) {
+                Position position = new Position(x, y);
+                if (grid.occupantAt(position) == -1) {
+                    free.add(position);
+                }
+            }
         }
-        for (int i = 0; i < predators; i++) {
-            placeRandom(Species.PREDATOR);
+        Collections.shuffle(free, random);
+        int herbivoreCount = Math.min(free.size(), Math.max(0, herbivores));
+        int predatorCount = Math.min(free.size() - herbivoreCount, Math.max(0, predators));
+        for (int i = 0; i < herbivoreCount + predatorCount; i++) {
+            Species species = i < herbivoreCount ? Species.HERBIVORE : Species.PREDATOR;
+            placeCreature(species, free.get(i), config.rules(species).startEnergy(), 0);
         }
     }
 
@@ -188,16 +179,13 @@ public final class Simulation {
      * @param dx смещение по горизонтали
      * @param dy смещение по вертикали
      * @throws IllegalArgumentException если существа с таким номером нет
-     * @throws InvalidMoveException     если клетка вне решётки, занята или вода
+     * @throws InvalidMoveException     если клетка вне решётки, занята
      */
     public void moveCreature(int id, int dx, int dy) {
         Creature creature = requireCreature(id);
         Position target = creature.position().plus(dx, dy);
         if (!grid.contains(target)) {
             throw new InvalidMoveException("Клетка " + target + " вне решётки");
-        }
-        if (grid.isWater(target)) {
-            throw new InvalidMoveException("Клетка " + target + " — вода");
         }
         if (grid.occupantAt(target) != -1) {
             throw new InvalidMoveException("Клетка " + target + " уже занята");
@@ -212,14 +200,11 @@ public final class Simulation {
      *
      * @param position клетка
      * @param level    уровень от нуля до максимума
-     * @throws IllegalArgumentException если клетка вне решётки, вода или уровень недопустим
+     * @throws IllegalArgumentException если клетка вне решётки или уровень недопустим
      */
     public void setVegetation(Position position, int level) {
         if (!grid.contains(position)) {
             throw new IllegalArgumentException("Клетка " + position + " вне решётки");
-        }
-        if (grid.isWater(position)) {
-            throw new IllegalArgumentException("Клетка " + position + " — вода");
         }
         if (level < 0 || level > config.maxVegetation()) {
             throw new IllegalArgumentException("Уровень травы должен быть в диапазоне 0.."
@@ -310,7 +295,9 @@ public final class Simulation {
             }
         }
         Position target = best == null ? creature.position() : best;
-        claimed.add(target);
+        if (best != null) {
+            claimed.add(best);
+        }
         return target;
     }
 
@@ -420,9 +407,6 @@ public final class Simulation {
         for (int y = 0; y < grid.height(); y++) {
             for (int x = 0; x < grid.width(); x++) {
                 Position position = new Position(x, y);
-                if (grid.isWater(position)) {
-                    continue;
-                }
                 int grown = Math.min(config.maxVegetation(),
                         grid.vegetationAt(position) + config.vegetationGrowth());
                 grid.setVegetation(position, grown);
@@ -469,23 +453,6 @@ public final class Simulation {
         List<Position> copy = new ArrayList<>(positions);
         Collections.shuffle(copy, random);
         return copy;
-    }
-
-    private void placeRandom(Species species) {
-        List<Position> free = new ArrayList<>();
-        for (int y = 0; y < grid.height(); y++) {
-            for (int x = 0; x < grid.width(); x++) {
-                Position position = new Position(x, y);
-                if (grid.isLand(position) && grid.occupantAt(position) == -1) {
-                    free.add(position);
-                }
-            }
-        }
-        if (free.isEmpty()) {
-            return;
-        }
-        Position position = free.get(random.nextInt(free.size()));
-        placeCreature(species, position, config.rules(species).startEnergy(), 0);
     }
 
     private Creature requireCreature(int id) {

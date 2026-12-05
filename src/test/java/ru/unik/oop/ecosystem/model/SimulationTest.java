@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class SimulationTest {
 
     private static Simulation empty(long seed) {
-        return new Simulation(seed, SimulationConfig.standard(5, 5), MapSpec.empty());
+        return new Simulation(seed, SimulationConfig.standard(5, 5));
     }
 
     @Test
@@ -40,24 +40,6 @@ class SimulationTest {
         simulation.placeCreature(Species.HERBIVORE, new Position(1, 1), 10, 0);
         assertThrows(InvalidMoveException.class,
                 () -> simulation.placeCreature(Species.PREDATOR, new Position(1, 1), 10, 0));
-    }
-
-    @Test
-    void rejectsWaterCell() {
-        Simulation simulation = new Simulation(1, SimulationConfig.standard(9, 9),
-                MapSpec.of(MapPreset.LAKES).withWater(0.5));
-        Position water = null;
-        for (int y = 0; y < 9 && water == null; y++) {
-            for (int x = 0; x < 9 && water == null; x++) {
-                Position position = new Position(x, y);
-                if (simulation.grid().isWater(position)) {
-                    water = position;
-                }
-            }
-        }
-        Position target = water;
-        assertThrows(InvalidMoveException.class,
-                () -> simulation.placeCreature(Species.HERBIVORE, target, 10, 0));
     }
 
     @Test
@@ -122,14 +104,13 @@ class SimulationTest {
 
     @Test
     void populatesOnlyFreeLandCells() {
-        Simulation simulation = new Simulation(3, SimulationConfig.standard(10, 8),
-                MapSpec.of(MapPreset.LAKES).withWater(0.4));
+        Simulation simulation = new Simulation(3, SimulationConfig.standard(10, 8));
 
         simulation.populateRandom(20, 5);
 
         assertEquals(25, simulation.creatures().size());
         for (Creature creature : simulation.creatures()) {
-            assertTrue(simulation.grid().isLand(creature.position()));
+            assertTrue(simulation.grid().contains(creature.position()));
         }
     }
 }
