@@ -1,6 +1,8 @@
 package ru.unik.oop.ecosystem.cli;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -9,6 +11,7 @@ import ru.unik.oop.ecosystem.model.GenerationResult;
 import ru.unik.oop.ecosystem.model.GenerationStats;
 import ru.unik.oop.ecosystem.model.Simulation;
 import ru.unik.oop.ecosystem.model.SimulationConfig;
+import ru.unik.oop.ecosystem.model.StripeExecutor;
 
 /** Управление поколениями и размером поля из терминала. */
 public final class ConsoleApp {
@@ -16,17 +19,26 @@ public final class ConsoleApp {
             next [n]                 пройти одно или несколько поколений
             mapsize высота ширина    создать поле нового размера
             newmap [зерно]           начать заново на поле текущего размера
+            save путь                сохранить поколение в файл
+            load путь                продолжить из файла
             history                  показать статистику по поколениям
             quit                     выйти""";
 
     private final Scanner scanner;
     private final PrintStream out;
     private final ConsoleRenderer renderer;
+    private final StripeExecutor executor;
     private Simulation simulation;
     private GenerationStats stats;
 
     public ConsoleApp(SimulationConfig config, long seed, InputStream in, PrintStream out,
                       boolean color) {
+        this(config, seed, in, out, color, new StripeExecutor(1));
+    }
+
+    public ConsoleApp(SimulationConfig config, long seed, InputStream in, PrintStream out,
+                      boolean color, StripeExecutor executor) {
+        this.executor = executor;
         this.scanner = new Scanner(in, StandardCharsets.UTF_8);
         this.out = out;
         this.renderer = new ConsoleRenderer(color);
@@ -34,23 +46,34 @@ public final class ConsoleApp {
     }
 
     private void restart(SimulationConfig config, long seed) {
+        simulation = initialGame(config, seed);
+        stats = simulation.snapshotStats();
+    }
+
+    static Simulation initialGame(SimulationConfig config, long seed) {
         long area = (long) config.width() * config.height();
         if (area > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Слишком большая решётка");
         }
         int herbivores = Math.max(1, (int) Math.round(area * 0.13));
         int predators = Math.min((int) area - herbivores, Math.max(1, (int) Math.round(area * 0.036)));
-        simulation = new Simulation(seed, config);
-        simulation.populateRandom(herbivores, predators);
-        stats = simulation.snapshotStats();
+        Simulation game = new Simulation(seed, config);
+        game.populateRandom(herbivores, predators);
+        return game;
     }
 
     private void showMap() {
         out.printf("Решётка %d×%d, зерно %d%n", simulation.grid().width(),
                 simulation.grid().height(), simulation.seed());
         out.println(renderer.renderStats(stats));
-        out.println(renderer.renderGrid(simulation.grid(), simulation.creatures()));
+        printGrid();
         out.println(renderer.renderLegend());
+    }
+
+    private void printGrid() {
+        if ((long) simulation.grid().width() * simulation.grid().height() <= 10_000) {
+            out.println(renderer.renderGrid(simulation.grid(), simulation.creatures()));
+        }
     }
 
     public void run() {
@@ -62,7 +85,8 @@ public final class ConsoleApp {
             if (!scanner.hasNextLine()) {
                 return;
             }
-            String[] parts = scanner.nextLine().strip().split("\\s+");
+            String line = scanner.nextLine().strip();
+            String[] parts = line.split("\\s+");
             try {
                 switch (parts[0].toLowerCase(Locale.ROOT)) {
                     case "" -> { }
@@ -91,10 +115,26 @@ public final class ConsoleApp {
                         restart(simulation.config(), seed);
                         showMap();
                     }
+                    case "save", "load" -> {
+                        String[] command = line.split("\\s+", 2);
+                        if (command.length != 2) {
+                            throw new IllegalArgumentException("Укажите путь к файлу");
+                        }
+                        Path file = Path.of(command[1]);
+                        if (parts[0].equalsIgnoreCase("save")) {
+                            simulation.save(file);
+                            out.println("Сохранено поколение " + simulation.generation());
+                        } else {
+                            simulation = Simulation.load(file);
+                            var history = simulation.history();
+                            stats = history.isEmpty() ? simulation.snapshotStats() : history.getLast();
+                            showMap();
+                        }
+                    }
                     case "history" -> out.println(renderer.renderHistory(simulation.history()));
                     default -> out.println("Неизвестная команда. Введите help.");
                 }
-            } catch (IllegalArgumentException ex) {
+            } catch (IllegalArgumentException | IOException ex) {
                 out.println("Ошибка: " + ex.getMessage());
             }
         }
@@ -106,11 +146,11 @@ public final class ConsoleApp {
             throw new IllegalArgumentException("Число поколений должно быть положительным");
         }
         for (int i = 0; i < count; i++) {
-            GenerationResult result = simulation.step();
+            GenerationResult result = simulation.step(executor);
             stats = result.stats();
             out.println(renderer.renderStats(stats));
             out.println(renderer.renderDigest(result.events()));
         }
-        out.println(renderer.renderGrid(simulation.grid(), simulation.creatures()));
+        printGrid();
     }
 }

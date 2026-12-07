@@ -20,6 +20,15 @@ class ConsoleAppTest {
     }
 
     @Test
+    void saveAndLoadFromConsole(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        var file = dir.resolve("поколение 2.eco");
+        String output = run("next 2\nsave " + file + "\nnewmap\nload " + file + "\nnext\n");
+        assertTrue(output.contains("Сохранено поколение 2"));
+        assertTrue(output.contains("Поколение 3"));
+        assertTrue(java.nio.file.Files.isRegularFile(file));
+    }
+
+    @Test
     void singleAndMultipleStepsAccumulate() {
         assertTrue(run("next\nnext 3\n").contains("Поколение 4"));
     }

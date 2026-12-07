@@ -1,6 +1,9 @@
 package ru.unik.oop.ecosystem;
 
 import ru.unik.oop.ecosystem.cli.ConsoleApp;
+import ru.unik.oop.ecosystem.cli.Benchmark;
+import ru.unik.oop.ecosystem.model.StripeExecutor;
+import java.io.IOException;
 import ru.unik.oop.ecosystem.model.SimulationConfig;
 
 /** Запуск симуляции из терминала. */
@@ -8,14 +11,19 @@ public final class Main {
     private Main() {}
 
     public static void main(String[] args) {
-        int width = 24;
-        int height = 16;
+        boolean benchmark = java.util.Arrays.asList(args).contains("--benchmark");
+        int threads = 1;
+        int width = benchmark ? 2000 : 24;
+        int height = benchmark ? 1000 : 16;
         long seed = 42;
         int generations = 0;
         boolean color = System.console() != null && System.getenv("NO_COLOR") == null;
         try {
             for (int i = 0; i < args.length; i++) {
                 String option = args[i];
+                if (option.equals("--benchmark")) {
+                    continue;
+                }
                 if (option.equals("--no-color")) {
                     color = false;
                     continue;
@@ -25,6 +33,7 @@ public final class Main {
                 }
                 String value = args[++i];
                 switch (option) {
+                    case "--threads" -> threads = Integer.parseInt(value);
                     case "--width" -> width = Integer.parseInt(value);
                     case "--height" -> height = Integer.parseInt(value);
                     case "--seed" -> seed = Long.parseLong(value);
@@ -37,14 +46,20 @@ public final class Main {
                     default -> throw new IllegalArgumentException("Неизвестный параметр " + option);
                 }
             }
-            ConsoleApp app = new ConsoleApp(SimulationConfig.standard(width, height), seed,
-                    System.in, System.out, color);
-            if (generations > 0) {
-                app.advance(generations);
-            } else {
-                app.run();
+            var config = SimulationConfig.standard(width, height);
+            if (benchmark) {
+                Benchmark.run(config, seed, generations == 0 ? 3 : generations, System.out);
+                return;
             }
-        } catch (IllegalArgumentException ex) {
+            try (var executor = new StripeExecutor(threads)) {
+                ConsoleApp app = new ConsoleApp(config, seed, System.in, System.out, color, executor);
+                if (generations > 0) {
+                    app.advance(generations);
+                } else {
+                    app.run();
+                }
+            }
+        } catch (IllegalArgumentException | IOException ex) {
             System.err.println("Ошибка: " + ex.getMessage());
             System.exit(1);
         }

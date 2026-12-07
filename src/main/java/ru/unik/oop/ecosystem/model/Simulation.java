@@ -9,7 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Random;
+import java.util.Comparator;
+import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -40,7 +44,7 @@ public final class Simulation {
 
     private final SimulationConfig config;
     private final long seed;
-    private final Random random;
+    private final SimulationRandom random;
     private final Grid grid;
     private final Map<Integer, Creature> creatures = new TreeMap<>();
     private final List<GenerationStats> history = new ArrayList<>();
@@ -54,10 +58,17 @@ public final class Simulation {
      * @param config параметры симуляции
      */
     public Simulation(long seed, SimulationConfig config) {
+        this(seed, config, true);
+    }
+
+    Simulation(long seed, SimulationConfig config, boolean fillGrass) {
         this.config = Objects.requireNonNull(config, "config");
         this.seed = seed;
-        this.random = new Random(seed);
+        this.random = new SimulationRandom(seed);
         this.grid = new Grid(config.width(), config.height());
+        if (!fillGrass) {
+            return;
+        }
         for (int y = 0; y < grid.height(); y++) {
             for (int x = 0; x < grid.width(); x++) {
                 grid.setVegetation(new Position(x, y), random.nextInt(config.maxVegetation() + 1));
@@ -219,6 +230,12 @@ public final class Simulation {
      * @return события и статистика поколения
      */
     public GenerationResult step() {
+        return step(StripeExecutor.SERIAL);
+    }
+
+    /** Пересчитывает поколение с применением изменений по полосам поля. */
+    public GenerationResult step(StripeExecutor executor) {
+        Objects.requireNonNull(executor);
         generation++;
         List<Event> events = new ArrayList<>();
 
@@ -227,14 +244,11 @@ public final class Simulation {
         Set<Position> claimed = new HashSet<>();
         chooseActions(targets, hunts, claimed);
         int deaths = applyHunts(hunts, events);
-        applyMoves(targets, events);
-        feedHerbivores(events);
-        spendEnergyAndGrow();
+        int grass = updateRows(executor, targets, events);
         deaths += removeDead(events);
         int births = reproduce(events);
-        growVegetation();
 
-        GenerationStats stats = statistics(births, deaths);
+        GenerationStats stats = statistics(births, deaths, grass);
         history.add(stats);
         return new GenerationResult(generation, events, stats);
     }
@@ -243,7 +257,13 @@ public final class Simulation {
      * @return статистика текущего состояния без пересчёта поколения
      */
     public GenerationStats snapshotStats() {
-        return statistics(0, 0);
+        int grass = 0;
+        for (int y = 0; y < grid.height(); y++) {
+            for (int x = 0; x < grid.width(); x++) {
+                grass += grid.vegetationAt(new Position(x, y));
+            }
+        }
+        return statistics(0, 0, grass);
     }
 
     /** Каждое существо выбирает, куда пойдёт и кого съест. */
@@ -315,44 +335,50 @@ public final class Simulation {
         return hunts.size();
     }
 
-    /** Существа занимают выбранные клетки. */
-    private void applyMoves(Map<Integer, Position> targets, List<Event> events) {
-        grid.clearOccupants();
+    /** Клетка перехода принадлежит полосе назначения, в том числе на границе. */
+    private int updateRows(StripeExecutor executor, Map<Integer, Position> targets, List<Event> events) {
+        Creature[][] arrivals = new Creature[grid.height()][grid.width()];
         for (Creature creature : creatures.values()) {
             Position target = targets.get(creature.id());
-            if (target != null && !target.equals(creature.position())) {
-                events.add(new Event.Moved(creature.id(), creature.species(),
-                        creature.position(), target));
-                creature.moveTo(target);
+            arrivals[target.y()][target.x()] = creature;
+            if (!creature.position().equals(target)) {
+                events.add(new Event.Moved(creature.id(), creature.species(), creature.position(), target));
             }
-            grid.setOccupant(creature.position(), creature.id());
         }
-    }
 
-    /** Травоядные едят траву на своей клетке. */
-    private void feedHerbivores(List<Event> events) {
-        for (Creature creature : creatures.values()) {
-            if (creature.species() != Species.HERBIVORE) {
-                continue;
-            }
-            int available = grid.vegetationAt(creature.position());
-            if (available == 0) {
-                continue;
-            }
-            int eaten = Math.min(available, config.biteSize());
-            grid.setVegetation(creature.position(), available - eaten);
-            int gain = eaten * config.energyPerVegetation();
-            creature.gainEnergy(gain, config.herbivore().maxEnergy());
-            events.add(new Event.AtePlant(creature.id(), creature.position(), eaten, gain));
+        int[] grassByRow = new int[grid.height()];
+        List<List<Event.AtePlant>> meals = new ArrayList<>();
+        for (int y = 0; y < grid.height(); y++) {
+            meals.add(new ArrayList<>());
         }
-    }
-
-    /** Расход энергии и старение. */
-    private void spendEnergyAndGrow() {
-        for (Creature creature : creatures.values()) {
-            creature.spendEnergy(config.rules(creature.species()).metabolism());
-            creature.growOlder();
-        }
+        executor.forRows(grid.height(), (first, end) -> {
+            for (int y = first; y < end; y++) {
+                for (int x = 0; x < grid.width(); x++) {
+                    Position cell = new Position(x, y);
+                    Creature creature = arrivals[y][x];
+                    int grass = grid.vegetationAt(cell);
+                    grid.setOccupant(cell, creature == null ? -1 : creature.id());
+                    if (creature != null) {
+                        creature.moveTo(cell);
+                        if (creature.species() == Species.HERBIVORE && grass > 0) {
+                            int eaten = Math.min(grass, config.biteSize());
+                            int gain = eaten * config.energyPerVegetation();
+                            grass -= eaten;
+                            creature.gainEnergy(gain, config.herbivore().maxEnergy());
+                            meals.get(y).add(new Event.AtePlant(creature.id(), cell, eaten, gain));
+                        }
+                        creature.spendEnergy(config.rules(creature.species()).metabolism());
+                        creature.growOlder();
+                    }
+                    int grown = (int) Math.min(config.maxVegetation(), (long) grass + config.vegetationGrowth());
+                    grid.setVegetation(cell, grown);
+                    grassByRow[y] += grown;
+                }
+            }
+        });
+        meals.stream().flatMap(List::stream).sorted(Comparator.comparingInt(Event.AtePlant::herbivoreId))
+                .forEachOrdered(events::add);
+        return java.util.Arrays.stream(grassByRow).sum();
     }
 
     /** Убирает погибших от голода и старости. */
@@ -402,19 +428,7 @@ public final class Simulation {
         return births;
     }
 
-    /** Трава подрастает до максимума. */
-    private void growVegetation() {
-        for (int y = 0; y < grid.height(); y++) {
-            for (int x = 0; x < grid.width(); x++) {
-                Position position = new Position(x, y);
-                int grown = Math.min(config.maxVegetation(),
-                        grid.vegetationAt(position) + config.vegetationGrowth());
-                grid.setVegetation(position, grown);
-            }
-        }
-    }
-
-    private GenerationStats statistics(int births, int deaths) {
+    private GenerationStats statistics(int births, int deaths, int vegetation) {
         int herbivores = 0;
         int predators = 0;
         long herbivoreEnergy = 0;
@@ -426,12 +440,6 @@ public final class Simulation {
             } else {
                 predators++;
                 predatorEnergy += creature.energy();
-            }
-        }
-        int vegetation = 0;
-        for (int y = 0; y < grid.height(); y++) {
-            for (int x = 0; x < grid.width(); x++) {
-                vegetation += grid.vegetationAt(new Position(x, y));
             }
         }
         return new GenerationStats(generation, herbivores, predators, vegetation,
@@ -461,6 +469,82 @@ public final class Simulation {
             throw new IllegalArgumentException("Нет существа с номером " + id);
         }
         return creature;
+    }
+
+    /** Записывает завершённое поколение вместе с историей и состоянием генератора. */
+    public void save(Path file) throws IOException {
+        Snapshot.save(this, file);
+    }
+
+    /** Загружает самостоятельную симуляцию для продолжения с того же места. */
+    public static Simulation load(Path file) throws IOException {
+        return Snapshot.load(file);
+    }
+
+    void writeState(DataOutput out) throws IOException {
+        out.writeLong(random.state());
+        out.writeInt(nextId);
+        out.writeInt(generation);
+        for (int y = 0; y < grid.height(); y++) {
+            for (int x = 0; x < grid.width(); x++) {
+                out.writeInt(grid.vegetationAt(new Position(x, y)));
+            }
+        }
+        out.writeInt(creatures.size());
+        for (Creature c : creatures.values()) {
+            out.writeInt(c.id());
+            out.writeByte(c.species().ordinal());
+            out.writeInt(c.position().x());
+            out.writeInt(c.position().y());
+            out.writeInt(c.energy());
+            out.writeInt(c.age());
+        }
+        for (GenerationStats s : history) {
+            out.writeInt(s.herbivores());
+            out.writeInt(s.predators());
+            out.writeInt(s.vegetation());
+            out.writeDouble(s.herbivoreEnergy());
+            out.writeDouble(s.predatorEnergy());
+            out.writeInt(s.births());
+            out.writeInt(s.deaths());
+        }
+    }
+
+    void readState(DataInput in) throws IOException {
+        long state = in.readLong();
+        nextId = in.readInt();
+        generation = in.readInt();
+        if (state < 0 || state > SimulationRandom.MASK || nextId < 1 || generation < 0) {
+            throw new IOException("Некорректное состояние поколения");
+        }
+        random.restore(state);
+        for (int y = 0; y < grid.height(); y++) {
+            for (int x = 0; x < grid.width(); x++) {
+                setVegetation(new Position(x, y), in.readInt());
+            }
+        }
+        int count = in.readInt();
+        if (count < 0 || count >= nextId || count > (long) grid.width() * grid.height()) {
+            throw new IOException("Неверная численность в снимке");
+        }
+        Species[] species = Species.values();
+        for (int i = 0; i < count; i++) {
+            int id = in.readInt();
+            int kind = in.readUnsignedByte();
+            Position cell = new Position(in.readInt(), in.readInt());
+            int energy = in.readInt();
+            int age = in.readInt();
+            if (id < 1 || id >= nextId || kind >= species.length || age < 0 || !grid.contains(cell)
+                    || grid.occupantAt(cell) != -1 || creatures.containsKey(id)) {
+                throw new IOException("Некорректное существо в снимке");
+            }
+            creatures.put(id, new Creature(id, species[kind], cell, energy, age));
+            grid.setOccupant(cell, id);
+        }
+        for (int i = 0; i < generation; i++) {
+            history.add(new GenerationStats(i + 1, in.readInt(), in.readInt(), in.readInt(),
+                    in.readDouble(), in.readDouble(), in.readInt(), in.readInt()));
+        }
     }
 
     /** Задуманная охота: кто, кого и с какой энергией. */
