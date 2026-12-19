@@ -20,6 +20,9 @@ public final class Benchmark {
 
     /** Возвращает результаты сравнения для окна и консоли. */
     public static String compare(SimulationConfig config, long seed, int count) throws IOException {
+        if (count < 1) {
+            throw new IllegalArgumentException("Для сравнения нужен хотя бы один шаг после прогрева");
+        }
         Simulation one = Simulation.initialGame(config, seed);
         Simulation eight = Simulation.initialGame(config, seed);
         long serialTime = 0;
