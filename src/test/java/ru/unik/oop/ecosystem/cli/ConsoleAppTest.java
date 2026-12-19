@@ -5,9 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import ru.unik.oop.ecosystem.model.SimulationConfig;
 
 class ConsoleAppTest {
@@ -20,12 +24,35 @@ class ConsoleAppTest {
     }
 
     @Test
-    void saveAndLoadFromConsole(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+    void saveAndLoadFromConsole(@TempDir Path dir) {
         var file = dir.resolve("поколение 2.eco");
         String output = run("next 2\nsave " + file + "\nnewmap\nload " + file + "\nnext\n");
         assertTrue(output.contains("Сохранено поколение 2"));
         assertTrue(output.contains("Поколение 3"));
-        assertTrue(java.nio.file.Files.isRegularFile(file));
+        assertTrue(Files.isRegularFile(file));
+    }
+
+    @Test
+    void failedLoadPreservesTheCurrentGame(@TempDir Path dir) throws IOException {
+        Path broken = Files.writeString(dir.resolve("broken.eco"), "неверный формат");
+        Path expected = dir.resolve("expected.eco");
+        Path actual = dir.resolve("actual.eco");
+        run("next 4\nsave " + expected + "\n");
+        String output = run("next 3\nload " + broken + "\nnext\nsave " + actual + "\n");
+
+        assertTrue(output.contains("Ошибка:"));
+        assertEquals(-1L, Files.mismatch(expected, actual));
+    }
+
+    @Test
+    void savingTwiceRestoresTheLatestGeneration(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("world.eco");
+        Path expected = dir.resolve("expected.eco");
+        Path resumed = dir.resolve("resumed.eco");
+        run("save " + file + "\nnext 3\nsave " + file + "\nnext\nsave " + expected + "\n");
+        run("load " + file + "\nnext\nsave " + resumed + "\n");
+
+        assertEquals(-1L, Files.mismatch(expected, resumed));
     }
 
     @Test
