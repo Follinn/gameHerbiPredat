@@ -75,6 +75,19 @@ public final class Simulation {
         }
     }
 
+    /** Создаёт начальное поле и заселяет его пропорционально площади. */
+    public static Simulation initialGame(SimulationConfig config, long seed) {
+        long area = (long) config.width() * config.height();
+        if (area > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("Слишком большая решётка");
+        }
+        int herbivores = Math.max(1, (int) Math.round(area * 0.13));
+        int predators = Math.min((int) area - herbivores, Math.max(1, (int) Math.round(area * 0.036)));
+        Simulation game = new Simulation(seed, config);
+        game.populateRandom(herbivores, predators);
+        return game;
+    }
+
     /**
      * @return зерно генератора
      */

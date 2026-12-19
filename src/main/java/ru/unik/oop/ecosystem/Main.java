@@ -1,17 +1,19 @@
 package ru.unik.oop.ecosystem;
 
-import ru.unik.oop.ecosystem.cli.ConsoleApp;
-import ru.unik.oop.ecosystem.cli.Benchmark;
-import ru.unik.oop.ecosystem.model.StripeExecutor;
 import java.io.IOException;
+import ru.unik.oop.ecosystem.cli.Benchmark;
+import ru.unik.oop.ecosystem.cli.ConsoleApp;
+import ru.unik.oop.ecosystem.gui.EcosystemWindow;
 import ru.unik.oop.ecosystem.model.SimulationConfig;
+import ru.unik.oop.ecosystem.model.StripeExecutor;
 
-/** Запуск симуляции из терминала. */
+/** Запуск консоли, графического окна или сравнения потоков. */
 public final class Main {
     private Main() {}
 
     public static void main(String[] args) {
         boolean benchmark = java.util.Arrays.asList(args).contains("--benchmark");
+        boolean gui = false;
         int threads = 1;
         int width = benchmark ? 2000 : 24;
         int height = benchmark ? 1000 : 16;
@@ -22,6 +24,10 @@ public final class Main {
             for (int i = 0; i < args.length; i++) {
                 String option = args[i];
                 if (option.equals("--benchmark")) {
+                    continue;
+                }
+                if (option.equals("--gui")) {
+                    gui = true;
                     continue;
                 }
                 if (option.equals("--no-color")) {
@@ -47,6 +53,13 @@ public final class Main {
                 }
             }
             var config = SimulationConfig.standard(width, height);
+            if (gui) {
+                if (benchmark || generations > 0) {
+                    throw new IllegalArgumentException("Для --gui доступны размер, зерно и число потоков");
+                }
+                EcosystemWindow.open(config, seed, threads);
+                return;
+            }
             if (benchmark) {
                 Benchmark.run(config, seed, generations == 0 ? 3 : generations, System.out);
                 return;

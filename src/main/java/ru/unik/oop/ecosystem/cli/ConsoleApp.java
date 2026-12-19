@@ -46,20 +46,8 @@ public final class ConsoleApp {
     }
 
     private void restart(SimulationConfig config, long seed) {
-        simulation = initialGame(config, seed);
+        simulation = Simulation.initialGame(config, seed);
         stats = simulation.snapshotStats();
-    }
-
-    static Simulation initialGame(SimulationConfig config, long seed) {
-        long area = (long) config.width() * config.height();
-        if (area > Integer.MAX_VALUE) {
-            throw new IllegalArgumentException("Слишком большая решётка");
-        }
-        int herbivores = Math.max(1, (int) Math.round(area * 0.13));
-        int predators = Math.min((int) area - herbivores, Math.max(1, (int) Math.round(area * 0.036)));
-        Simulation game = new Simulation(seed, config);
-        game.populateRandom(herbivores, predators);
-        return game;
     }
 
     private void showMap() {

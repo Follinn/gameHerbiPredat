@@ -15,8 +15,13 @@ public final class Benchmark {
     private Benchmark() {}
 
     public static void run(SimulationConfig config, long seed, int count, PrintStream out) throws IOException {
-        Simulation one = ConsoleApp.initialGame(config, seed);
-        Simulation eight = ConsoleApp.initialGame(config, seed);
+        out.print(compare(config, seed, count));
+    }
+
+    /** Возвращает результаты сравнения для окна и консоли. */
+    public static String compare(SimulationConfig config, long seed, int count) throws IOException {
+        Simulation one = Simulation.initialGame(config, seed);
+        Simulation eight = Simulation.initialGame(config, seed);
         long serialTime = 0;
         long parallelTime = 0;
         try (var serial = new StripeExecutor(1); var parallel = new StripeExecutor(8)) {
@@ -39,7 +44,7 @@ public final class Benchmark {
             }
         }
         checkSnapshots(one, eight);
-        out.printf(Locale.ROOT, "%d×%d, зерно %d, шагов после прогрева: %d%n"
+        return String.format(Locale.ROOT, "%d×%d, зерно %d, шагов после прогрева: %d%n"
                 + "1 поток: %.3f с, 8 потоков: %.3f с, T1/T8 = %.2f%n"
                 + "События, статистика и полные снимки совпадают.%n",
                 config.width(), config.height(), seed, count, serialTime / 1e9, parallelTime / 1e9,
