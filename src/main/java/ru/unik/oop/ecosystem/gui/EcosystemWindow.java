@@ -22,7 +22,7 @@ import ru.unik.oop.ecosystem.model.*;
 import static ru.unik.oop.ecosystem.gui.Ui.*;
 
 /** Окно симуляции. Все действия используют ту же модель, что и консоль. */
-public final class EcosystemWindow {
+public final class  EcosystemWindow {
     private final JFrame window = new JFrame("Экосистема на решётке");
     private final Meadow meadow = new Meadow();
     private final JLabel generation = label("0", 29, true);
