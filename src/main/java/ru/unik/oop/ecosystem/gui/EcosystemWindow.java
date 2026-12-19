@@ -16,6 +16,7 @@ import java.util.function.Consumer;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import ru.unik.oop.ecosystem.SavePaths;
 import ru.unik.oop.ecosystem.cli.Benchmark;
 import ru.unik.oop.ecosystem.model.*;
 import static ru.unik.oop.ecosystem.gui.Ui.*;
@@ -245,12 +246,12 @@ public final class EcosystemWindow {
     }
 
     private void chooseFile(boolean save) {
-        JFileChooser chooser = new JFileChooser();
+        JFileChooser chooser = new JFileChooser(SavePaths.DIRECTORY.toFile());
         chooser.setFileFilter(new FileNameExtensionFilter("Экосистема (*.eco)", "eco"));
         if (lastFile != null) {
             chooser.setSelectedFile(lastFile.toFile());
-        } else if (save) {
-            chooser.setSelectedFile(new java.io.File("world.eco"));
+        } else if (save || Files.isRegularFile(SavePaths.DEFAULT_FILE)) {
+            chooser.setSelectedFile(SavePaths.DEFAULT_FILE.toFile());
         }
         int choice = save ? chooser.showSaveDialog(window) : chooser.showOpenDialog(window);
         if (choice != JFileChooser.APPROVE_OPTION) {

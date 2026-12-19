@@ -7,6 +7,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Scanner;
+import ru.unik.oop.ecosystem.SavePaths;
 import ru.unik.oop.ecosystem.model.GenerationResult;
 import ru.unik.oop.ecosystem.model.GenerationStats;
 import ru.unik.oop.ecosystem.model.Simulation;
@@ -19,8 +20,8 @@ public final class ConsoleApp {
             next [n]                 пройти одно или несколько поколений
             mapsize высота ширина    создать поле нового размера
             newmap [зерно]           начать заново на поле текущего размера
-            save путь                сохранить поколение в файл
-            load путь                продолжить из файла
+            save [путь]              сохранить поколение (по умолчанию world.eco)
+            load [путь]              продолжить из файла (по умолчанию world.eco)
             history                  показать статистику по поколениям
             quit                     выйти""";
 
@@ -105,13 +106,10 @@ public final class ConsoleApp {
                     }
                     case "save", "load" -> {
                         String[] command = line.split("\\s+", 2);
-                        if (command.length != 2) {
-                            throw new IllegalArgumentException("Укажите путь к файлу");
-                        }
-                        Path file = Path.of(command[1]);
+                        Path file = SavePaths.resolve(command.length == 2 ? command[1] : "");
                         if (parts[0].equalsIgnoreCase("save")) {
                             simulation.save(file);
-                            out.println("Сохранено поколение " + simulation.generation());
+                            out.println("Сохранено поколение " + simulation.generation() + " в " + file);
                         } else {
                             simulation = Simulation.load(file);
                             var history = simulation.history();
