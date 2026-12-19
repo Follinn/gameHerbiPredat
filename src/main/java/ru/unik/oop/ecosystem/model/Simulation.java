@@ -1,5 +1,9 @@
 package ru.unik.oop.ecosystem.model;
 
+import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -9,11 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Comparator;
-import java.io.DataInput;
-import java.io.DataOutput;
-import java.io.IOException;
-import java.nio.file.Path;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -335,7 +334,7 @@ public final class Simulation {
         return hunts.size();
     }
 
-    /** Клетка перехода принадлежит полосе назначения, в том числе на границе. */
+    /** Сначала распределяем животных по конечным клеткам, затем обрабатываем полосы. */
     private int updateRows(StripeExecutor executor, Map<Integer, Position> targets, List<Event> events) {
         Creature[][] arrivals = new Creature[grid.height()][grid.width()];
         for (Creature creature : creatures.values()) {
@@ -346,39 +345,55 @@ public final class Simulation {
             }
         }
 
+        // Для каждой клетки есть только один поток, даже если животное пришло из другой полосы.
+        Event.AtePlant[][] meals = new Event.AtePlant[grid.height()][grid.width()];
         int[] grassByRow = new int[grid.height()];
-        List<List<Event.AtePlant>> meals = new ArrayList<>();
-        for (int y = 0; y < grid.height(); y++) {
-            meals.add(new ArrayList<>());
-        }
         executor.forRows(grid.height(), (first, end) -> {
             for (int y = first; y < end; y++) {
-                for (int x = 0; x < grid.width(); x++) {
-                    Position cell = new Position(x, y);
-                    Creature creature = arrivals[y][x];
-                    int grass = grid.vegetationAt(cell);
-                    grid.setOccupant(cell, creature == null ? -1 : creature.id());
-                    if (creature != null) {
-                        creature.moveTo(cell);
-                        if (creature.species() == Species.HERBIVORE && grass > 0) {
-                            int eaten = Math.min(grass, config.biteSize());
-                            int gain = eaten * config.energyPerVegetation();
-                            grass -= eaten;
-                            creature.gainEnergy(gain, config.herbivore().maxEnergy());
-                            meals.get(y).add(new Event.AtePlant(creature.id(), cell, eaten, gain));
-                        }
-                        creature.spendEnergy(config.rules(creature.species()).metabolism());
-                        creature.growOlder();
-                    }
-                    int grown = (int) Math.min(config.maxVegetation(), (long) grass + config.vegetationGrowth());
-                    grid.setVegetation(cell, grown);
-                    grassByRow[y] += grown;
-                }
+                grassByRow[y] = updateRow(y, arrivals[y], meals[y]);
             }
         });
-        meals.stream().flatMap(List::stream).sorted(Comparator.comparingInt(Event.AtePlant::herbivoreId))
-                .forEachOrdered(events::add);
-        return java.util.Arrays.stream(grassByRow).sum();
+
+        // Все потоки завершили работу. Возвращаем события в порядке номеров животных.
+        for (Creature creature : creatures.values()) {
+            Position cell = creature.position();
+            Event.AtePlant meal = meals[cell.y()][cell.x()];
+            if (meal != null) {
+                events.add(meal);
+            }
+        }
+        int total = 0;
+        for (int grass : grassByRow) {
+            total += grass;
+        }
+        return total;
+    }
+
+    /** Обновляет только строку y и возвращает количество травы в ней. */
+    private int updateRow(int y, Creature[] arrivals, Event.AtePlant[] meals) {
+        int total = 0;
+        for (int x = 0; x < grid.width(); x++) {
+            Position cell = new Position(x, y);
+            Creature creature = arrivals[x];
+            int grass = grid.vegetationAt(cell);
+            grid.setOccupant(cell, creature == null ? -1 : creature.id());
+            if (creature != null) {
+                creature.moveTo(cell);
+                if (creature.species() == Species.HERBIVORE && grass > 0) {
+                    int eaten = Math.min(grass, config.biteSize());
+                    int gain = eaten * config.energyPerVegetation();
+                    grass -= eaten;
+                    creature.gainEnergy(gain, config.herbivore().maxEnergy());
+                    meals[x] = new Event.AtePlant(creature.id(), cell, eaten, gain);
+                }
+                creature.spendEnergy(config.rules(creature.species()).metabolism());
+                creature.growOlder();
+            }
+            int grown = (int) Math.min(config.maxVegetation(), (long) grass + config.vegetationGrowth());
+            grid.setVegetation(cell, grown);
+            total += grown;
+        }
+        return total;
     }
 
     /** Убирает погибших от голода и старости. */

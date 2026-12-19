@@ -62,6 +62,31 @@ class ParallelGenerationTest {
     }
 
     @Test
+    void herbivoresCrossBoundaryInOppositeDirectionsAndEatOnce() {
+        var game = TestMaps.empty(42, SimulationConfig.standard(5, 16));
+        // При восьми потоках граница первых двух полос проходит между строками 1 и 2.
+        int down = game.placeCreature(Species.HERBIVORE, new Position(0, 1), 20, 0);
+        int up = game.placeCreature(Species.HERBIVORE, new Position(4, 2), 20, 0);
+        Position below = new Position(1, 2);
+        Position above = new Position(3, 1);
+        game.setVegetation(below, 5);
+        game.setVegetation(above, 2);
+
+        try (var pool = new StripeExecutor(8)) {
+            var result = game.step(pool);
+            assertEquals(down, game.grid().occupantAt(below));
+            assertEquals(up, game.grid().occupantAt(above));
+            assertEquals(23, game.creature(down).orElseThrow().energy());
+            assertEquals(21, game.creature(up).orElseThrow().energy());
+            assertEquals(3, game.grid().vegetationAt(below));
+            assertEquals(1, game.grid().vegetationAt(above));
+            assertEquals(4, result.events().size());
+            assertEquals(new Event.AtePlant(down, below, 3, 6), result.events().get(2));
+            assertEquals(new Event.AtePlant(up, above, 2, 4), result.events().get(3));
+        }
+    }
+
+    @Test
     void loadedCustomGameContinuesInAnotherThreadMode() throws IOException {
         var config = SimulationConfig.standard(12, 9).withVegetationGrowth(2)
                 .withPredator(SpeciesRules.predator().withMetabolism(4));

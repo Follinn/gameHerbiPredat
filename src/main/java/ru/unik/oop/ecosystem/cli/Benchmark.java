@@ -20,31 +20,47 @@ public final class Benchmark {
         long serialTime = 0;
         long parallelTime = 0;
         try (var serial = new StripeExecutor(1); var parallel = new StripeExecutor(8)) {
-            // Первый шаг прогревает JVM и создаёт рабочие потоки.
-            for (int i = 0; i <= count; i++) {
-                GenerationResult a;
-                GenerationResult b;
-                long start = System.nanoTime();
-                long middle;
+            // Прогрев создаёт рабочие потоки. Его время не входит в итог.
+            checkResults(one.step(serial), eight.step(parallel));
+            for (int i = 0; i < count; i++) {
+                TimedStep single;
+                TimedStep multi;
+                // Чередуем порядок, чтобы один режим не запускался первым каждый раз.
                 if (i % 2 == 0) {
-                    a = one.step(serial);
-                    middle = System.nanoTime();
-                    b = eight.step(parallel);
+                    multi = measure(eight, parallel);
+                    single = measure(one, serial);
                 } else {
-                    b = eight.step(parallel);
-                    middle = System.nanoTime();
-                    a = one.step(serial);
+                    single = measure(one, serial);
+                    multi = measure(eight, parallel);
                 }
-                long end = System.nanoTime();
-                if (i > 0) {
-                    serialTime += i % 2 == 0 ? middle - start : end - middle;
-                    parallelTime += i % 2 == 0 ? end - middle : middle - start;
-                }
-                if (!a.equals(b)) {
-                    throw new IllegalStateException("Разные события или статистика поколения " + a.generation());
-                }
+                serialTime += single.nanos();
+                parallelTime += multi.nanos();
+                checkResults(single.result(), multi.result());
             }
         }
+        checkSnapshots(one, eight);
+        out.printf(Locale.ROOT, "%d×%d, зерно %d, шагов после прогрева: %d%n"
+                + "1 поток: %.3f с, 8 потоков: %.3f с, T1/T8 = %.2f%n"
+                + "События, статистика и полные снимки совпадают.%n",
+                config.width(), config.height(), seed, count, serialTime / 1e9, parallelTime / 1e9,
+                (double) serialTime / parallelTime);
+    }
+
+    private record TimedStep(GenerationResult result, long nanos) {}
+
+    private static TimedStep measure(Simulation game, StripeExecutor executor) {
+        long start = System.nanoTime();
+        GenerationResult result = game.step(executor);
+        return new TimedStep(result, System.nanoTime() - start);
+    }
+
+    private static void checkResults(GenerationResult first, GenerationResult second) {
+        if (!first.equals(second)) {
+            throw new IllegalStateException("Разные события или статистика поколения " + first.generation());
+        }
+    }
+
+    private static void checkSnapshots(Simulation one, Simulation eight) throws IOException {
         Path directory = Files.createTempDirectory("ecosystem-benchmark-");
         Path first = directory.resolve("one.eco");
         Path second = directory.resolve("eight.eco");
@@ -59,10 +75,5 @@ public final class Benchmark {
             Files.deleteIfExists(second);
             Files.deleteIfExists(directory);
         }
-        out.printf(Locale.ROOT, "%d×%d, зерно %d, 1 прогрев + %d поколений%n"
-                + "1 поток: %.3f с; 8 потоков: %.3f с; T1/T8 = %.2f%n"
-                + "События, статистика и полные снимки совпадают.%n",
-                config.width(), config.height(), seed, count, serialTime / 1e9, parallelTime / 1e9,
-                (double) serialTime / parallelTime);
     }
 }
